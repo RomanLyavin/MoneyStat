@@ -22,8 +22,6 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
-
       - name: Decode release keystore (GitHub Secrets; NOT in repo)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
