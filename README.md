@@ -96,3 +96,23 @@ adb shell am start -n moneystat.android/.MainActivity
 - Нет капитализации начисленных процентов; нет часовых поясов; одна валюта.
 - Итого по сумме считает сумму строки один раз (динамика по месяцам — в сетке/прогнозе).
 - Нет синхронизации Android↔Web; перенос через импорт/экспорт.
+
+
+## Кнопки «О программе» / «Поддержать» / «поделиться багом» (как в Online-Challenges)
+
+- **«О программе»**: версия (`BuildConfig.VERSION_NAME/VERSION_CODE` Android / `WEB_VERSION` Web), разработчик **Лявин Роман**, `lyrv@t-inform.ru`, ссылка на репозиторий, **«Обновить»**, **«поделиться багом»**.
+- **«Поддержать»**: `donate.jpg`, `https://t.tb.ru/pm_short/AOdA22MAdsS`.
+- **«поделиться багом»**: Android — полный **github-bug-report-worker** (см. `worker/bug-report/`, навык `github-bug-report-worker`, `bug_report_endpoint`); Web — заполненный GitHub issue. **Никаких токенов в клиенте.**
+
+## Обновления с GitHub
+
+- Порт `GitHubUpdate`/`ApkVerifier`/`UpdateState` + `REQUEST_INSTALL_PACKAGES` + `FileProvider`. **«О программе» → «Обновить»** или **«Обновить (GitHub)**» проверяет `releases/latest` `RomanLyavin/MoneyStat`, скачивает APK, **сверяет подпись**, ставит.
+- **Нужен стабильный release-keystore** (не в Git; **бэкапить!**); новый `versionCode`; тот же `applicationId`. Web-версия обновляется перезагрузкой/Pages.
+
+## Подпись APK (keystore)
+
+`keystore.properties` + `.tools/secrets/moneystat-release.keystore` (**JKS, `CN=MoneyStat`**, **НЕ в Git**, `.gitignore`; пароли не в чат). `assembleRelease`. Проверка `apksigner verify --print-certs`. Для CI keystore → **GitHub Secrets** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
+
+## Публикация (GitHub) — см. `docs/RELEASING.md`
+
+`git tag vX.Y.Z` + `gh release create` с подписанным `dist/MoneyStat-X.Y.Z.apk` + `.sha256` + `web.zip`; **GitHub Pages** (`https://romanlyavin.github.io/MoneyStat/`); CI `.github/workflows/release.yml` + `pages.yml`. Репозиторий `https://github.com/RomanLyavin/MoneyStat`, **без секретов**. CI/деплой worker **не верифицированы вживую**.
