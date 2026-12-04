@@ -33,15 +33,17 @@ jobs:
         run: |
           set -e
           mkdir -p .tools/secrets
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > .tools/secrets/moneystat-release.keystore
-            {
-              echo "storeFile=.tools/secrets/moneystat-release.keystore"
-              echo "storePassword=$KEYSTORE_PASSWORD"
-              echo "keyAlias=$KEY_ALIAS"
-              echo "keyPassword=$KEY_PASSWORD"
-            } > keystore.properties
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is not set; refusing to publish unsigned APK"
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > .tools/secrets/moneystat-release.keystore
+          {
+            echo "storeFile=.tools/secrets/moneystat-release.keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
 
       - name: Build release APK + web
         run: ./gradlew :androidApp:assembleRelease :webApp:jsBrowserDistribution
