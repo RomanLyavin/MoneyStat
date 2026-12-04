@@ -49,8 +49,8 @@ class MoneyStatViewModel : ViewModel() {
     val forecastNextMonth: Long
         get() = forecastNextMonthCents(_rows.value, _reference.value)
 
-    fun schedule12(): List<MonthFlow> =
-        monthlySchedule(_rows.value, _reference.value, _reference.value.plusMonths(11), _reference.value)
+    fun schedule(months: Int): List<MonthFlow> =
+        monthlySchedule(_rows.value, _reference.value, _reference.value.plusMonths(months - 1), _reference.value)
 
     fun interestFor(row: Entry): Long = accruedInterestCents(row, _reference.value)
 
@@ -59,6 +59,11 @@ class MoneyStatViewModel : ViewModel() {
     fun add(row: Entry) {
         val withId = if (row.id.isBlank()) row.copy(id = UUID.randomUUID().toString()) else row
         _rows.value = _rows.value + withId
+        persist()
+    }
+
+    fun update(row: Entry) {
+        _rows.value = _rows.value.map { if (it.id == row.id) row else it }
         persist()
     }
 

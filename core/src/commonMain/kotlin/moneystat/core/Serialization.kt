@@ -72,7 +72,7 @@ object Json {
         }
 
         private fun parseObject(): JsonValue? {
-            pos++ // {
+            pos++
             val map = LinkedHashMap<String, JsonValue>()
             skipWs()
             if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
@@ -93,7 +93,7 @@ object Json {
         }
 
         private fun parseArray(): JsonValue? {
-            pos++ // [
+            pos++
             val list = ArrayList<JsonValue>()
             skipWs()
             if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
@@ -119,7 +119,7 @@ object Json {
                     c == '\\' -> {
                         pos++
                         if (pos >= s.length) return null
-                        when (val e = s[pos]) {
+                        when (s[pos]) {
                             '"' -> sb.append('"')
                             '\\' -> sb.append('\\')
                             '/' -> sb.append('/')
@@ -168,10 +168,7 @@ object Json {
 fun entriesToJson(rows: List<Entry>): String {
     val sb = StringBuilder()
     sb.append('[')
-    for ((i, r) in rows.withIndex()) {
-        if (i > 0) sb.append(',')
-        sb.append(entryToJson(r))
-    }
+    for ((i, r) in rows.withIndex()) { if (i > 0) sb.append(','); sb.append(entryToJson(r)) }
     sb.append(']')
     return sb.toString()
 }
@@ -188,8 +185,7 @@ fun entryToJson(r: Entry): String {
     sb.append(",\"hasPercent\":").append(r.hasPercent)
     sb.append(",\"annualRatePercent\":").append(r.annualRatePercent)
     sb.append(",\"accrualMode\":\"").append(r.accrualMode.name).append('"')
-    sb.append(",\"termMonths\":").append(r.termMonths)
-    sb.append(",\"percentStartDate\":").append(if (r.percentStartDate == null) "null" else "\"" + r.percentStartDate + "\"")
+    sb.append(",\"endDate\":").append(if (r.endDate == null) "null" else "\"" + r.endDate + "\"")
     sb.append('}')
     return sb.toString()
 }
@@ -201,6 +197,14 @@ fun entriesFromJson(text: String): List<Entry> {
     for (el in arr) {
         val m = el.obj()
         if (m.isEmpty()) continue
+        val startDate = m["startDate"]?.strOrNull()?.let { SimpleDate.parse(it) }
+            ?: m["percentStartDate"]?.strOrNull()?.let { SimpleDate.parse(it) }   // миграция старого формата
+        // миграция: старое «termMonths» -> endDate
+        val endDate = m["endDate"]?.strOrNull()?.let { SimpleDate.parse(it) }
+            ?: run {
+                val term = m["termMonths"]?.longOrNull()?.toInt() ?: 0
+                if (term >= 1 && startDate != null) startDate.plusMonths(term) else null
+            }
         out.add(
             Entry(
                 id = m["id"]?.strOrNull() ?: continue,
@@ -208,12 +212,11 @@ fun entriesFromJson(text: String): List<Entry> {
                 name = m["name"]?.strOrNull() ?: "",
                 amountCents = m["amountCents"]?.longOrNull() ?: 0L,
                 periodicity = parseEnum<Periodicity>(m["periodicity"]?.strOrNull()) ?: Periodicity.MONTHLY,
-                startDate = m["startDate"]?.strOrNull()?.let { SimpleDate.parse(it) },
+                startDate = startDate,
                 hasPercent = m["hasPercent"]?.boolOrNull() ?: false,
                 annualRatePercent = m["annualRatePercent"]?.doubleOrNull() ?: 0.0,
                 accrualMode = parseEnum<AccrualMode>(m["accrualMode"]?.strOrNull()) ?: AccrualMode.MONTHLY,
-                termMonths = m["termMonths"]?.longOrNull()?.toInt() ?: 0,
-                percentStartDate = m["percentStartDate"]?.strOrNull()?.let { SimpleDate.parse(it) }
+                endDate = endDate
             )
         )
     }
@@ -229,26 +232,17 @@ private inline fun <reified T : Enum<T>> parseEnum(name: String?): T? =
 
 val CSV_HEADER = listOf(
     "id", "kind", "name", "amountRub", "periodicity", "startDate",
-    "hasPercent", "annualRatePercent", "accrualMode", "termMonths", "percentStartDate"
+    "hasPercent", "annualRatePercent", "accrualMode", "endDate"
 )
 
 fun entriesToCsv(rows: List<Entry>): String {
     val sb = StringBuilder()
     sb.append(CSV_HEADER.joinToString(",")).append('\n')
     for (r in rows) {
-        val amountRub = centsToRubString(r.amountCents)
         val cols = listOf(
-            r.id,
-            r.kind.name,
-            r.name,
-            amountRub,
-            r.periodicity.name,
-            r.startDate?.toString() ?: "",
-            r.hasPercent.toString(),
-            r.annualRatePercent.toString(),
-            r.accrualMode.name,
-            r.termMonths.toString(),
-            r.percentStartDate?.toString() ?: ""
+            r.id, r.kind.name, r.name, centsToRubString(r.amountCents), r.periodicity.name,
+            r.startDate?.toString() ?: "", r.hasPercent.toString(), r.annualRatePercent.toString(),
+            r.accrualMode.name, r.endDate?.toString() ?: ""
         )
         sb.append(cols.joinToString(",") { csvEscape(it) }).append('\n')
     }
@@ -258,28 +252,35 @@ fun entriesToCsv(rows: List<Entry>): String {
 fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
     val rows = splitCsvRows(text)
     if (rows.isEmpty()) return emptyList()
-    // пропустить заголовок, если он есть
-    val dataRows = if (rows.first().firstOrNull()?.startsWith("id") == true) rows.drop(1) else rows
+    // поддержка старого заголовка (termMonths/percentStartDate) и нового (endDate)
+    val header = rows.first().map { it.trim().lowercase() }
+    val hasHeader = header.firstOrNull() == "id" || header.contains("amountrub") || header.contains("kind")
+    val dataRows = if (hasHeader) rows.drop(1) else rows
+    val colEnd = if (hasHeader && header.contains("enddate")) header.indexOf("enddate") else if (hasHeader && header.contains("termonths")) header.indexOf("termonths") else 9
     val out = ArrayList<Entry>()
     var idx = 0
     for (cols in dataRows) {
         if (cols.isEmpty() || cols.all { it.isBlank() }) continue
         fun col(i: Int): String = cols.getOrElse(i) { "" }
-        val name = col(2)
-        val amountCents = parseRubToCents(col(3)) ?: 0L
+        val startDate = SimpleDate.parse(col(5))
+        // endDate: новая колонка (enddate) ИЛИ миграция из termMonths
+        val endDate = if (colEnd >= 0 && header.getOrNull(colEnd) == "enddate") SimpleDate.parse(col(colEnd))
+        else {
+            val term = col(colEnd).toIntOrNull() ?: 0
+            if (term >= 1 && startDate != null) startDate.plusMonths(term) else null
+        }
         out.add(
             Entry(
                 id = col(0).ifBlank { idGen(idx) },
                 kind = parseEnum<Kind>(col(1)) ?: Kind.INCOME,
-                name = name,
-                amountCents = amountCents,
+                name = col(2),
+                amountCents = parseRubToCents(col(3)) ?: 0L,
                 periodicity = parseEnum<Periodicity>(col(4)) ?: Periodicity.MONTHLY,
-                startDate = SimpleDate.parse(col(5)),
+                startDate = startDate,
                 hasPercent = col(6).equals("true", ignoreCase = true) || col(6) == "1",
                 annualRatePercent = col(7).replace(',', '.').toDoubleOrNull() ?: 0.0,
                 accrualMode = parseEnum<AccrualMode>(col(8)) ?: AccrualMode.MONTHLY,
-                termMonths = col(9).toIntOrNull() ?: 0,
-                percentStartDate = SimpleDate.parse(col(10))
+                endDate = endDate
             )
         )
         idx++
@@ -290,19 +291,14 @@ fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
 fun centsToRubString(cents: Long): String {
     val neg = cents < 0
     val abs = if (neg) -cents else cents
-    val rub = abs / 100
     val kop = abs % 100
-    val kopStr = if (kop < 10) "0$kop" else kop.toString()
-    return (if (neg) "-" else "") + rub + "." + kopStr
+    return (if (neg) "-" else "") + (abs / 100) + "." + (if (kop < 10) "0$kop" else kop.toString())
 }
 
 internal fun csvEscape(s: String): String =
-    if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r'))
-        "\"" + s.replace("\"", "\"\"") + "\""
-    else s
+    if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r')) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
 private fun splitCsvRows(text: String): List<List<String>> {
-    // Разбор CSV с поддержкой кавычек и переносов внутри полей.
     val rows = ArrayList<List<String>>()
     val field = StringBuilder()
     val current = ArrayList<String>()
@@ -319,9 +315,7 @@ private fun splitCsvRows(text: String): List<List<String>> {
         startedRow = true
         if (inQuotes) {
             when {
-                c == '"' -> {
-                    if (i + 1 < n && text[i + 1] == '"') { field.append('"'); i++ } else inQuotes = false
-                }
+                c == '"' -> { if (i + 1 < n && text[i + 1] == '"') { field.append('"'); i++ } else inQuotes = false }
                 else -> field.append(c)
             }
         } else {
@@ -329,7 +323,7 @@ private fun splitCsvRows(text: String): List<List<String>> {
                 '"' -> inQuotes = true
                 ',' -> endField()
                 '\n' -> endRow()
-                '\r' -> { /* пропускаем, перенос обработаем по \n */ }
+                '\r' -> { }
                 else -> field.append(c)
             }
         }

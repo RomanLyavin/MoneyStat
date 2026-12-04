@@ -3,6 +3,7 @@
     <string name="support_url">https://t.tb.ru/pm_short/AOdA22MAdsS</string>
     <string name="contact_email">lyrv@t-inform.ru</string>
     <string name="github_repo_url">https://github.com/RomanLyavin/MoneyStat</string>
+    <string name="web_url">https://romanlyavin.github.io/MoneyStat/</string>
     <!-- bug report (github-bug-report-worker) -->
     <string name="bug_report_button">поделиться багом</string>
     <string name="bug_report_title">поделиться багом</string>
