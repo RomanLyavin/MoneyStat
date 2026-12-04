@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">MoneyStat</string>
+    <string name="support_url">https://t.tb.ru/pm_short/AOdA22MAdsS</string>
+    <string name="contact_email">lyrv@t-inform.ru</string>
+    <string name="github_repo_url">https://github.com/RomanLyavin/MoneyStat</string>
+    <!-- bug report (github-bug-report-worker) -->
+    <string name="bug_report_button">поделиться багом</string>
+    <string name="bug_report_title">поделиться багом</string>
+    <string name="bug_report_hint">укажите примеры файлов с ошибкой, добавьте подробности - какой режим использовали, какие галочки</string>
+    <string name="bug_report_send">отправить</string>
+    <string name="bug_report_files">файлы</string>
+    <string name="bug_report_choose">выбрать</string>
+    <string name="bug_report_comment">комментарий</string>
+    <string name="bug_report_email">email для ответа</string>
+    <string name="bug_report_selected">выбрано</string>
+    <string name="bug_report_public_notice">Внимание: комментарий и email для ответа станут публичными в issue на GitHub.</string>
+    <string name="bug_report_attachment_hint">только .png, .jpg, .jpeg, .webp, .txt, .log, .json, не более 10 МБ</string>
+    <string name="bug_report_need_files">нужны файлы</string>
+    <string name="bug_report_need_comment">нужен комментарий</string>
+    <string name="bug_report_too_large">слишком большой размер</string>
+    <string name="bug_report_wrong_extension">нужны файлы .png, .jpg, .jpeg, .webp, .txt, .log или .json</string>
+    <string name="bug_report_invalid_email">проверьте email</string>
+    <string name="bug_report_sending">отправка…</string>
+    <string name="bug_report_success">отчёт отправлен</string>
+    <string name="bug_report_error">не удалось отправить</string>
+    <string name="bug_report_open_issue">открыть issue</string>
+    <string name="bug_report_close">закрыть</string>
+    <!-- empty until you deploy the Cloudflare Worker; see worker/bug-report -->
+    <string name="bug_report_endpoint"></string>
+</resources>

@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- буква ₽ белым -->
+    <path android:fillColor="#FFFFFF" android:pathData="M40,30 L40,84 L48,84 L48,60 L62,60 L62,52 L48,52 L48,30 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M48,44 L48,52 L62,52 L62,44 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M48,60 L48,68 L58,68 L58,60 Z" />
+    <!-- ручка ₽ -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M48,30 L66,30 A12,12 0 0 1 66,52 L48,52" android:fillColor="#00000000" />
+</vector>

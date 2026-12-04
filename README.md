@@ -1,0 +1,98 @@
+# MoneyStat — простенький учёт финансов (Android + Web)
+
+Табличка «доходы / расходы / итого». Доходы и расходы — произвольные строки. Валюта **RUB**, язык интерфейса **русский**.
+
+## Возможности
+
+- Добавление/удаление строк доходов и расходов.
+- **Периодичность**: `ежемесячно` (сетка по месяцам; опц. дата начала) / `разово` (+ дата).
+- **Сумма** в рублях (до копейки).
+- Доход «**вклад**» / расход «**проценты**» (ипотека/кредит):
+  - **годовая** ставка %;
+  - режим начисления: `помесячно` / `ежедневно` / `в конце срока`;
+  - **срок в месяцах** + дата начала; конец вычисляется;
+  - простые проценты; база — накопленный взносами капитал; **тело не погашается**.
+- **Итого по сумме**: Σ доходы − Σ расходы.
+- **Итого с процентами** (за весь срок): + начисленные % доходов − начисленные % расходов.
+- **Прогноз за месяц**: чистый поток следующего календарного месяца.
+- **Помесячная сетка** (12 мес.).
+- **Локальное хранение** + **импорт/экспорт JSON/CSV**. Без сервера/аккаунтов/синхронизации.
+- Расчётное **ядро `core`** общее для Android и Web (Kotlin Multiplatform), покрыто тестами.
+
+Полная семантика расчётов и осознанные упрощения — **`docs/SEMANTICS.md`**.
+
+## Архитектура
+
+```
+MoneyStat/
+  core/        # Kotlin Multiplatform: модель + движок расчётов + JSON/CSV + тесты (commonMain; jvm + js)
+  androidApp/  # Android: Kotlin + Jetpack Compose + Material3, MVVM (ViewModel + StateFlow); локальный JSON; SAF
+  webApp/      # Kotlin/JS (браузер): HTML + localStorage; импорт/экспорт; один экран
+  docs/        # SEMANTICS.md, VERIFICATION.md
+```
+
+Версии (проверено реальной сборкой): **Kotlin 2.0.21**, **AGP 8.7.3**, **Gradle 8.9** (wrapper),
+**JDK 17** (см. ниже), **compileSdk/targetSdk 35**, **minSdk 26**, **Compose BOM 2024.09.00**,
+**Compose-плагин 2.0.21**, Android SDK `android-35`, **Kotlin/JS** + Node (KGP сам ставит Node, `kotlin.js.yarn=false`).
+Документация библиотек сверена через **Context7** перед написанием кода.
+
+## Сборка
+
+Требуется сеть (скачивание Gradle/Node/зависимостей) и **Android SDK**.
+
+### Где JDK 17 и SDK
+
+- JDK 17 используется только для сборки. В этом проекте он скачан в `.tools/jdk` (не в систему).
+- Android SDK: путь в `local.properties` → `sdk.dir=...` (или `ANDROID_HOME`). **Никаких секретов** в `local.properties`.
+- Изолированный кеш Gradle: `GRADLE_USER_HOME=.gradle-user`.
+
+### PowerShell (Windows)
+
+```powershell
+$root = 'E:\Ai\OpenCode\MoneyStat'
+$env:JAVA_HOME   = "$root\.tools\jdk"                 # JDK 17 (или свой JDK 17)
+$env:GRADLE_USER_HOME = "$root\.gradle-user"
+$env:ANDROID_HOME = 'E:\Ai\OpenCode_APK\.tools\android-sdk'   # свой Android SDK
+Set-Location $root
+```
+
+**Ядро (тесты):**
+```powershell
+.\gradlew.bat :core:jvmTest :core:jsNodeTest
+```
+
+**Android:**
+```powershell
+.\gradlew.bat :androidApp:assembleDebug
+# APK: androidApp\build\outputs\apk\debug\androidApp-debug.apk
+# эмулятор/устройство:
+adb install -r androidApp\build\outputs\apk\debug\androidApp-debug.apk
+adb shell am start -n moneystat.android/.MainActivity
+```
+
+**Web:**
+```powershell
+.\gradlew.bat :webApp:jsBrowserDistribution
+# вывод: webApp\build\dist\js\productionExecutable\  (index.html + webApp.js)
+# откройте index.html в браузере или раздайте статикой
+```
+
+### Загрузки (честно)
+
+При первой сборке скачиваются: дистрибутив Gradle 8.9, артефакты Kotlin/AGP/Compose, Node (KGP), npm-пакеты (Kotlin/JS).
+В **этом** проекте дополнительно скачан **JDK 17 → `.tools/jdk`**. Ничего не ставится в систему, ничего не публикуется,
+**секреты не создаются/не коммитятся**. Готовый **Android SDK** используется только для чтения (`sdk.dir`).
+Путь к `.tools/` и кешам локальный.
+
+## Проверка
+
+См. **`docs/VERIFICATION.md`**: ядро тесты на JVM + JS (основной путь / граничный / ошибочный сценарии),
+сборка Android + запуск на эмуляторе `startline_avd`, сборка Web + проверка во встроенном браузере.
+
+## Известные ограничения v1
+
+- Срок/начисление для процентов — месячная сетка; дневное начисление считается с базой на весь месяц.
+- Кредит/ипотека: **без погашения тела / без аннуитета / без уменьшения базы**.
+- Нет капитализации начисленных процентов; нет часовых поясов; одна валюта.
+- Итого по сумме считает сумму строки один раз (динамика по месяцам — в сетке/прогнозе).
+- Нет синхронизации Android↔Web; перенос через импорт/экспорт.

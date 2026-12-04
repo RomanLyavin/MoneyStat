@@ -1,0 +1,79 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  android-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Decode release keystore (GitHub Secrets; NOT in repo)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          mkdir -p .tools/secrets
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > .tools/secrets/moneystat-release.keystore
+            {
+              echo "storeFile=.tools/secrets/moneystat-release.keystore"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore.properties
+          fi
+
+      - name: Build release APK + web
+        run: ./gradlew :androidApp:assembleRelease :webApp:jsBrowserDistribution
+
+      - name: Package artifacts
+        run: |
+          set -e
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/web
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/MoneyStat-${VER}.apk"
+          sha256sum "dist/MoneyStat-${VER}.apk" | sed "s#  .*#  MoneyStat-${VER}.apk#" > "dist/MoneyStat-${VER}.apk.sha256"
+          cp -r webApp/build/dist/js/productionExecutable/. dist/web/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/MoneyStat-${VER}.apk" \
+            "dist/MoneyStat-${VER}.apk.sha256" \
+            --title "MoneyStat ${VER}" \
+            --notes "MoneyStat ${VER}. See docs/RELEASING.md." || \
+          gh release upload "${GITHUB_REF_NAME}" "dist/MoneyStat-${VER}.apk" "dist/MoneyStat-${VER}.apk.sha256" --clobber
+
+  bug-report-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Worker tests
+        working-directory: worker/bug-report
+        run: node --test tests/*.test.mjs

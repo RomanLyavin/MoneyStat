@@ -1,0 +1,340 @@
+package moneystat.core
+
+// ---------------------------------------------------------------------------
+// Минимальный JSON (своя реализация, без зависимостей)
+// ---------------------------------------------------------------------------
+
+sealed class JsonValue
+class JsonObject(val map: Map<String, JsonValue>) : JsonValue()
+class JsonArray(val list: List<JsonValue>) : JsonValue()
+class JsonString(val value: String) : JsonValue()
+class JsonNumber(val raw: String) : JsonValue()
+class JsonBool(val value: Boolean) : JsonValue()
+object JsonNull : JsonValue()
+
+fun JsonValue.obj(): Map<String, JsonValue> = (this as? JsonObject)?.map ?: emptyMap()
+fun JsonValue.arr(): List<JsonValue> = (this as? JsonArray)?.list ?: emptyList()
+fun JsonValue.strOrNull(): String? = (this as? JsonString)?.value
+fun JsonValue.longOrNull(): Long? = (this as? JsonNumber)?.raw?.toLongOrNull()
+fun JsonValue.doubleOrNull(): Double? = (this as? JsonNumber)?.raw?.toDoubleOrNull()
+fun JsonValue.boolOrNull(): Boolean? = (this as? JsonBool)?.value
+
+object Json {
+
+    fun escape(s: String): String {
+        val sb = StringBuilder(s.length + 8)
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                else -> if (c < ' ') sb.append("\\u").append(c.code.toString(16).padStart(4, '0')) else sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun parse(text: String): JsonValue? {
+        val p = Parser(text)
+        p.skipWs()
+        val v = p.parseValue() ?: return null
+        p.skipWs()
+        if (p.pos != text.length) return null
+        return v
+    }
+
+    private class Parser(val s: String) {
+        var pos = 0
+
+        fun skipWs() { while (pos < s.length && s[pos].isWhitespace()) pos++ }
+
+        fun parseValue(): JsonValue? {
+            skipWs()
+            if (pos >= s.length) return null
+            return when (s[pos]) {
+                '{' -> parseObject()
+                '[' -> parseArray()
+                '"' -> parseString()?.let { JsonString(it) }
+                't' -> if (match("true")) JsonBool(true) else null
+                'f' -> if (match("false")) JsonBool(false) else null
+                'n' -> if (match("null")) JsonNull else null
+                else -> parseNumber()
+            }
+        }
+
+        private fun match(word: String): Boolean {
+            if (pos + word.length <= s.length && s.regionMatches(pos, word, 0, word.length)) { pos += word.length; return true }
+            return false
+        }
+
+        private fun parseObject(): JsonValue? {
+            pos++ // {
+            val map = LinkedHashMap<String, JsonValue>()
+            skipWs()
+            if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
+            while (pos < s.length) {
+                skipWs()
+                val key = parseString() ?: return null
+                skipWs()
+                if (pos >= s.length || s[pos] != ':') return null
+                pos++
+                val value = parseValue() ?: return null
+                map[key] = value
+                skipWs()
+                if (pos < s.length && s[pos] == ',') { pos++; continue }
+                if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
+                return null
+            }
+            return null
+        }
+
+        private fun parseArray(): JsonValue? {
+            pos++ // [
+            val list = ArrayList<JsonValue>()
+            skipWs()
+            if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
+            while (pos < s.length) {
+                val value = parseValue() ?: return null
+                list.add(value)
+                skipWs()
+                if (pos < s.length && s[pos] == ',') { pos++; continue }
+                if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
+                return null
+            }
+            return null
+        }
+
+        private fun parseString(): String? {
+            if (pos >= s.length || s[pos] != '"') return null
+            pos++
+            val sb = StringBuilder()
+            while (pos < s.length) {
+                val c = s[pos]
+                when {
+                    c == '"' -> { pos++; return sb.toString() }
+                    c == '\\' -> {
+                        pos++
+                        if (pos >= s.length) return null
+                        when (val e = s[pos]) {
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'u' -> {
+                                if (pos + 4 >= s.length) return null
+                                val hex = s.substring(pos + 1, pos + 5)
+                                val code = hex.toIntOrNull(16) ?: return null
+                                sb.append(code.toChar())
+                                pos += 4
+                            }
+                            else -> return null
+                        }
+                        pos++
+                    }
+                    else -> { sb.append(c); pos++ }
+                }
+            }
+            return null
+        }
+
+        private fun parseNumber(): JsonValue? {
+            val start = pos
+            if (pos < s.length && (s[pos] == '-' || s[pos] == '+')) pos++
+            while (pos < s.length && s[pos].isDigit()) pos++
+            if (pos < s.length && s[pos] == '.') { pos++; while (pos < s.length && s[pos].isDigit()) pos++ }
+            if (pos < s.length && (s[pos] == 'e' || s[pos] == 'E')) {
+                pos++
+                if (pos < s.length && (s[pos] == '-' || s[pos] == '+')) pos++
+                while (pos < s.length && s[pos].isDigit()) pos++
+            }
+            if (pos == start) return null
+            return JsonNumber(s.substring(start, pos))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Сериализация Entry <-> JSON
+// ---------------------------------------------------------------------------
+
+fun entriesToJson(rows: List<Entry>): String {
+    val sb = StringBuilder()
+    sb.append('[')
+    for ((i, r) in rows.withIndex()) {
+        if (i > 0) sb.append(',')
+        sb.append(entryToJson(r))
+    }
+    sb.append(']')
+    return sb.toString()
+}
+
+fun entryToJson(r: Entry): String {
+    val sb = StringBuilder()
+    sb.append('{')
+    sb.append("\"id\":\"").append(Json.escape(r.id)).append('"')
+    sb.append(",\"kind\":\"").append(r.kind.name).append('"')
+    sb.append(",\"name\":\"").append(Json.escape(r.name)).append('"')
+    sb.append(",\"amountCents\":").append(r.amountCents)
+    sb.append(",\"periodicity\":\"").append(r.periodicity.name).append('"')
+    sb.append(",\"startDate\":").append(if (r.startDate == null) "null" else "\"" + r.startDate + "\"")
+    sb.append(",\"hasPercent\":").append(r.hasPercent)
+    sb.append(",\"annualRatePercent\":").append(r.annualRatePercent)
+    sb.append(",\"accrualMode\":\"").append(r.accrualMode.name).append('"')
+    sb.append(",\"termMonths\":").append(r.termMonths)
+    sb.append(",\"percentStartDate\":").append(if (r.percentStartDate == null) "null" else "\"" + r.percentStartDate + "\"")
+    sb.append('}')
+    return sb.toString()
+}
+
+fun entriesFromJson(text: String): List<Entry> {
+    val root = Json.parse(text) ?: return emptyList()
+    val arr = root.arr()
+    val out = ArrayList<Entry>(arr.size)
+    for (el in arr) {
+        val m = el.obj()
+        if (m.isEmpty()) continue
+        out.add(
+            Entry(
+                id = m["id"]?.strOrNull() ?: continue,
+                kind = parseEnum<Kind>(m["kind"]?.strOrNull()) ?: Kind.INCOME,
+                name = m["name"]?.strOrNull() ?: "",
+                amountCents = m["amountCents"]?.longOrNull() ?: 0L,
+                periodicity = parseEnum<Periodicity>(m["periodicity"]?.strOrNull()) ?: Periodicity.MONTHLY,
+                startDate = m["startDate"]?.strOrNull()?.let { SimpleDate.parse(it) },
+                hasPercent = m["hasPercent"]?.boolOrNull() ?: false,
+                annualRatePercent = m["annualRatePercent"]?.doubleOrNull() ?: 0.0,
+                accrualMode = parseEnum<AccrualMode>(m["accrualMode"]?.strOrNull()) ?: AccrualMode.MONTHLY,
+                termMonths = m["termMonths"]?.longOrNull()?.toInt() ?: 0,
+                percentStartDate = m["percentStartDate"]?.strOrNull()?.let { SimpleDate.parse(it) }
+            )
+        )
+    }
+    return out
+}
+
+private inline fun <reified T : Enum<T>> parseEnum(name: String?): T? =
+    name?.let { n -> enumValues<T>().firstOrNull { it.name == n } }
+
+// ---------------------------------------------------------------------------
+// CSV
+// ---------------------------------------------------------------------------
+
+val CSV_HEADER = listOf(
+    "id", "kind", "name", "amountRub", "periodicity", "startDate",
+    "hasPercent", "annualRatePercent", "accrualMode", "termMonths", "percentStartDate"
+)
+
+fun entriesToCsv(rows: List<Entry>): String {
+    val sb = StringBuilder()
+    sb.append(CSV_HEADER.joinToString(",")).append('\n')
+    for (r in rows) {
+        val amountRub = centsToRubString(r.amountCents)
+        val cols = listOf(
+            r.id,
+            r.kind.name,
+            r.name,
+            amountRub,
+            r.periodicity.name,
+            r.startDate?.toString() ?: "",
+            r.hasPercent.toString(),
+            r.annualRatePercent.toString(),
+            r.accrualMode.name,
+            r.termMonths.toString(),
+            r.percentStartDate?.toString() ?: ""
+        )
+        sb.append(cols.joinToString(",") { csvEscape(it) }).append('\n')
+    }
+    return sb.toString()
+}
+
+fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
+    val rows = splitCsvRows(text)
+    if (rows.isEmpty()) return emptyList()
+    // пропустить заголовок, если он есть
+    val dataRows = if (rows.first().firstOrNull()?.startsWith("id") == true) rows.drop(1) else rows
+    val out = ArrayList<Entry>()
+    var idx = 0
+    for (cols in dataRows) {
+        if (cols.isEmpty() || cols.all { it.isBlank() }) continue
+        fun col(i: Int): String = cols.getOrElse(i) { "" }
+        val name = col(2)
+        val amountCents = parseRubToCents(col(3)) ?: 0L
+        out.add(
+            Entry(
+                id = col(0).ifBlank { idGen(idx) },
+                kind = parseEnum<Kind>(col(1)) ?: Kind.INCOME,
+                name = name,
+                amountCents = amountCents,
+                periodicity = parseEnum<Periodicity>(col(4)) ?: Periodicity.MONTHLY,
+                startDate = SimpleDate.parse(col(5)),
+                hasPercent = col(6).equals("true", ignoreCase = true) || col(6) == "1",
+                annualRatePercent = col(7).replace(',', '.').toDoubleOrNull() ?: 0.0,
+                accrualMode = parseEnum<AccrualMode>(col(8)) ?: AccrualMode.MONTHLY,
+                termMonths = col(9).toIntOrNull() ?: 0,
+                percentStartDate = SimpleDate.parse(col(10))
+            )
+        )
+        idx++
+    }
+    return out
+}
+
+fun centsToRubString(cents: Long): String {
+    val neg = cents < 0
+    val abs = if (neg) -cents else cents
+    val rub = abs / 100
+    val kop = abs % 100
+    val kopStr = if (kop < 10) "0$kop" else kop.toString()
+    return (if (neg) "-" else "") + rub + "." + kopStr
+}
+
+internal fun csvEscape(s: String): String =
+    if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r'))
+        "\"" + s.replace("\"", "\"\"") + "\""
+    else s
+
+private fun splitCsvRows(text: String): List<List<String>> {
+    // Разбор CSV с поддержкой кавычек и переносов внутри полей.
+    val rows = ArrayList<List<String>>()
+    val field = StringBuilder()
+    val current = ArrayList<String>()
+    var inQuotes = false
+    var i = 0
+    val n = text.length
+    var startedRow = false
+
+    fun endField() { current.add(field.toString()); field.clear() }
+    fun endRow() { endField(); rows.add(ArrayList(current)); current.clear(); startedRow = false }
+
+    while (i < n) {
+        val c = text[i]
+        startedRow = true
+        if (inQuotes) {
+            when {
+                c == '"' -> {
+                    if (i + 1 < n && text[i + 1] == '"') { field.append('"'); i++ } else inQuotes = false
+                }
+                else -> field.append(c)
+            }
+        } else {
+            when (c) {
+                '"' -> inQuotes = true
+                ',' -> endField()
+                '\n' -> endRow()
+                '\r' -> { /* пропускаем, перенос обработаем по \n */ }
+                else -> field.append(c)
+            }
+        }
+        i++
+    }
+    if (startedRow || field.isNotEmpty() || current.isNotEmpty()) endRow()
+    return rows
+}
