@@ -389,6 +389,26 @@ class MoneyStatTest {
         assertEquals(0, totals(listOf(dep), YearMonth(2026, 10)).monthIncomeCents)
     }
 
+    /** Вклад, открытый в текущем месяце, входит в «Сумму в начале» и в «Сумму в конце». */
+    @Test
+    fun startBalance_includesDepositOpenedThisMonth() {
+        val dep = percent("d", Kind.INCOME, "Вера ВБ Накоп.", 6_300_400, 13.0, AccrualMode.MONTHLY, SimpleDate(2026, 12, 5), null, periodicity = Periodicity.MONTHLY)
+        val t = totals(listOf(dep), ref)
+        assertEquals(6_300_400, t.startBalanceCents)
+        assertEquals(t.startBalanceCents + t.monthIncomeCents - t.monthExpenseCents, t.endBalanceCents)
+        assertEquals(t.endBalanceCents, balanceAtEndCents(listOf(dep), ref, ref))
+    }
+
+    @Test
+    fun monthlyBalances_runningRemainder() {
+        val rows = listOf(income(amountCents = 10_000, startDate = SimpleDate(2026, 1, 1)))
+        val list = monthlyBalances(rows, YearMonth(2026, 12), YearMonth(2027, 2), ref)
+        assertEquals(3, list.size)
+        assertEquals(120_000, list[0].endBalanceCents)   // янв..дек
+        assertEquals(130_000, list[1].endBalanceCents)
+        assertEquals(140_000, list[2].endBalanceCents)
+    }
+
     @Test
     fun defaultSort_incomeAlphabeticalThenExpense() {
         val rows = listOf(

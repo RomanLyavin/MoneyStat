@@ -549,10 +549,9 @@ fun firstMonth(rows: List<Entry>, reference: YearMonth): YearMonth? =
     rows.minOfOrNull { startMonthOf(it, reference) }
 
 /**
- * Сумма на начало месяца [reference]: накопленный баланс за все месяцы до него.
- * Включает тело вкладов/кредитов и начисленные проценты (напр. 1000000 + 1610,96 за 4 дня ноября).
+ * Баланс на начало месяца [reference] ТОЛЬКО из прошлых месяцев (без тела, начавшегося в этом месяце).
  */
-fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
+fun rawBalanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
     val first = firstMonth(rows, reference) ?: return 0L
     if (first >= reference) return 0L
     var sum = 0L
@@ -564,6 +563,33 @@ fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
         guard++
     }
     return sum
+}
+
+/**
+ * «Сумма в начале»: баланс прошлых месяцев + тело вкладов/кредитов, начавшихся в этом месяце.
+ * (Вклад, открытый в текущем месяце, входит в сумму в начале и затем в сумму в конце.)
+ */
+fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long =
+    rawBalanceAtStartCents(rows, reference) + percentPrincipalInMonth(rows, reference, reference)
+
+/** «Остаток» на конец месяца [m]: накопительный баланс (тела вкладов/кредитов + доходы − расходы). */
+fun balanceAtEndCents(rows: List<Entry>, m: YearMonth, reference: YearMonth): Long =
+    rawBalanceAtStartCents(rows, m) + balanceMonthFlow(rows, m, reference).netCents
+
+/** Месяц сетки + остаток на его конец. */
+data class MonthBalance(val flow: MonthFlow, val endBalanceCents: Long)
+
+/** Сетка месяцев [from..to] с «Остатком» на конец каждого месяца. */
+fun monthlyBalances(rows: List<Entry>, from: YearMonth, to: YearMonth, reference: YearMonth): List<MonthBalance> {
+    val out = ArrayList<MonthBalance>()
+    var cur = from
+    var guard = 0
+    while (cur <= to && guard < 100000) {
+        out.add(MonthBalance(monthFlow(rows, cur, reference), balanceAtEndCents(rows, cur, reference)))
+        cur = cur.plusMonths(1)
+        guard++
+    }
+    return out
 }
 
 /** Прогноз за месяц: чистый поток следующего календарного месяца относительно [reference]. */

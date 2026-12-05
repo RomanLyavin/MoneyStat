@@ -87,8 +87,23 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         }
         Spacer(Modifier.height(12.dp))
 
-        // (1) Движение по месяцам
-        MonthScheduleCard(vm.schedule(months), months, forecast, reference.plusMonths(1)) { months = it }
+        // (1) Итого за текущий месяц
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Итого за ${reference.year}-${pad2(reference.month)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                MoneyLine("Сумма в начале", formatRub(totals.startBalanceCents))
+                MoneyLine("Доходы", formatRub(totals.monthIncomeCents))
+                MoneyLine("Расходы", formatRub(totals.monthExpenseCents))
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Сумма в конце: ${formatRub(totals.endBalanceCents)}", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // (2) Движение по месяцам
+        MonthScheduleCard(vm.monthBalances(months), months, forecast, reference.plusMonths(1)) { months = it }
 
         Spacer(Modifier.height(12.dp))
 
@@ -117,25 +132,10 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 
         Spacer(Modifier.height(12.dp))
 
-        // (3) Итого
+        // (4) Детально + экспорт/импорт
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Итого за ${reference.year}-${pad2(reference.month)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                MoneyLine("Сумма в начале", formatRub(totals.startBalanceCents))
-                MoneyLine("Доходы", formatRub(totals.monthIncomeCents))
-                MoneyLine("Расходы", formatRub(totals.monthExpenseCents))
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Сумма в конце: ${formatRub(totals.endBalanceCents)}", fontWeight = FontWeight.Bold)
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // (4) Таблица + экспорт/импорт
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Таблица", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Детально", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
@@ -174,7 +174,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 }
 
 @Composable
-fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, forecast: Long, nextMonth: YearMonth, onMonths: (Int) -> Unit) {
+fun MonthScheduleCard(sched: List<MonthBalance>, months: Int, forecast: Long, nextMonth: YearMonth, onMonths: (Int) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -189,11 +189,12 @@ fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, forecast: Long, nextM
             sched.forEach { m ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${m.month.year}-${pad2(m.month.month)}", fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(formatRub(m.netCents), fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("${m.flow.month.year}-${pad2(m.flow.month.month)}", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(formatRub(m.flow.netCents), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
-                    Text("Доходы: ${formatRub(m.incomeCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Расходы: ${formatRub(m.expenseCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text("Доходы: ${formatRub(m.flow.incomeCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Расходы: ${formatRub(m.flow.expenseCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text("Остаток: ${formatRub(m.endBalanceCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 }
                 HorizontalDivider()
             }

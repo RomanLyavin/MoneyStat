@@ -45,7 +45,7 @@ private fun render() {
     val t = totals(rows, ref)
     val forecast = forecastNextMonthCents(rows, ref)
     val next = ref.plusMonths(1)
-    val sched = monthlySchedule(rows, ref, ref.plusMonths(months - 1), ref)
+    val sched = monthlyBalances(rows, ref, ref.plusMonths(months - 1), ref)
     val editing = editingId?.let { id -> rows.firstOrNull { it.id == id } }
 
     val html = StringBuilder()
@@ -55,18 +55,27 @@ private fun render() {
     html.append("<label class='inline'><input type='checkbox' id='darkToggle' ${if (dark) "checked" else ""}> тёмная тема</label>")
     html.append("</div>")
 
-    // (1) Движение по месяцам
+    // (1) Итого за текущий месяц
+    html.append("<div class='card'><h2>Итого за ${ref.year}-${pad(ref.month)}</h2><div class='totals'>")
+    html.append(box("Сумма в начале", formatRub(t.startBalanceCents), null))
+    html.append(box("Доходы", formatRub(t.monthIncomeCents), "income"))
+    html.append(box("Расходы", formatRub(t.monthExpenseCents), "expense"))
+    html.append(box("Сумма в конце", formatRub(t.endBalanceCents), null))
+    html.append("</div></div>")
+
+    // (2) Движение по месяцам
     html.append("<div class='card'>")
     html.append("<div class='row-between'><h2 style='margin:0'>Движение по месяцам</h2><div class='toolbar' style='margin:0'>")
     for (n in listOf(3, 6, 12)) html.append("<button type='button' class='secondary chip ${if (months == n) "chip-on" else ""}' data-months='$n'>$n</button>")
     html.append("</div></div><div class='table-wrap'>")
-    html.append("<table><thead><tr><th>Месяц</th><th class='num'>Доходы</th><th class='num'>Расходы</th><th class='num'>Итого</th></tr></thead><tbody>")
+    html.append("<table><thead><tr><th>Месяц</th><th class='num'>Доходы</th><th class='num'>Расходы</th><th class='num'>Итого</th><th class='num'>Остаток</th></tr></thead><tbody>")
     for (m in sched) {
-        val cls = if (m.netCents >= 0) "income" else "expense"
-        html.append("<tr><td class='nowrap'>${m.month.year}-${pad(m.month.month)}</td>")
-        html.append("<td class='num income'>${formatRub(m.incomeCents)}</td>")
-        html.append("<td class='num expense'>${formatRub(m.expenseCents)}</td>")
-        html.append("<td class='num $cls'>${formatRub(m.netCents)}</td></tr>")
+        val cls = if (m.flow.netCents >= 0) "income" else "expense"
+        html.append("<tr><td class='nowrap'>${m.flow.month.year}-${pad(m.flow.month.month)}</td>")
+        html.append("<td class='num income'>${formatRub(m.flow.incomeCents)}</td>")
+        html.append("<td class='num expense'>${formatRub(m.flow.expenseCents)}</td>")
+        html.append("<td class='num $cls'>${formatRub(m.flow.netCents)}</td>")
+        html.append("<td class='num'>${formatRub(m.endBalanceCents)}</td></tr>")
     }
     html.append("</tbody></table></div><div class='muted' style='margin-top:8px'>Прогноз на ${next.year}-${pad(next.month)}: ${formatRub(forecast)}</div></div>")
 
@@ -76,16 +85,8 @@ private fun render() {
     if (addExpanded) html.append(formHtml(editing))
     html.append("</div>")
 
-    // (3) Итого за текущий месяц
-    html.append("<div class='card'><h2>Итого за ${ref.year}-${pad(ref.month)}</h2><div class='totals'>")
-    html.append(box("Сумма в начале", formatRub(t.startBalanceCents), null))
-    html.append(box("Доходы", formatRub(t.monthIncomeCents), "income"))
-    html.append(box("Расходы", formatRub(t.monthExpenseCents), "expense"))
-    html.append(box("Сумма в конце", formatRub(t.endBalanceCents), null))
-    html.append("</div></div>")
-
-    // (4) Таблица + экспорт/импорт
-    html.append("<div class='card'><h2>Таблица</h2>")
+    // (4) Детально + экспорт/импорт
+    html.append("<div class='card'><h2>Детально</h2>")
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
@@ -333,7 +334,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.6.0"
+const val WEB_VERSION = "1.7.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"

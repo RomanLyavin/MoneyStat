@@ -49,8 +49,8 @@ class MoneyStatViewModel : ViewModel() {
     val forecastNextMonth: Long
         get() = forecastNextMonthCents(_rows.value, _reference.value)
 
-    fun schedule(months: Int): List<MonthFlow> =
-        monthlySchedule(_rows.value, _reference.value, _reference.value.plusMonths(months - 1), _reference.value)
+    fun monthBalances(months: Int): List<MonthBalance> =
+        monthlyBalances(_rows.value, _reference.value, _reference.value.plusMonths(months - 1), _reference.value)
 
     fun interestFor(row: Entry): Long = monthlyInterestCents(row, _reference.value, _reference.value)
 
