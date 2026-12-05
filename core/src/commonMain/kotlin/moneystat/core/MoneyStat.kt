@@ -20,6 +20,9 @@ enum class Periodicity {
     ONE_TIME
 }
 
+/** Плановые суммы или фактические (по конкретному месяцу). */
+enum class AmountMode { PLANNED, ACTUAL }
+
 /** Режим начисления процентов. Ставка всегда годовая. */
 enum class AccrualMode {
     /** Помесячно: ставка/12 каждый месяц. */
@@ -86,6 +89,20 @@ data class SimpleDate(val year: Int, val month: Int, val day: Int) : Comparable<
         fun of(year: Int, month: Int, day: Int): SimpleDate? =
             if (month in 1..12 && day in 1..daysInMonth(year, month)) SimpleDate(year, month, day) else null
 
+        /** Обратное к [toEpochDay]: дни с 1970-01-01 -> дата (алгоритм Howard Hinnant). */
+        fun fromEpochDay(epochDay: Long): SimpleDate {
+            val z = epochDay + 719468
+            val era = floorDiv(z, 146097L)
+            val doe = z - era * 146097
+            val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+            val y = yoe + era * 400
+            val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+            val mp = (5 * doy + 2) / 153
+            val d = doy - (153 * mp + 2) / 5 + 1
+            val m = if (mp < 10) mp + 3 else mp - 9
+            return SimpleDate((if (m <= 2) y + 1 else y).toInt(), m.toInt(), d.toInt())
+        }
+
         fun today(): SimpleDate = currentToday()
     }
 }
@@ -137,7 +154,11 @@ data class Entry(
     val annualRatePercent: Double,
     val accrualMode: AccrualMode,
     /** Дата окончания (необяз.); null = бессрочный + начислять каждый месяц. */
-    val endDate: SimpleDate?
+    val endDate: SimpleDate?,
+    /** Режим суммы: планово (по умолчанию) или фактически. */
+    val amountMode: AmountMode = AmountMode.PLANNED,
+    /** Фактические суммы по месяцам: "YYYY-MM" -> копейки. Применяются при [AmountMode.ACTUAL]. */
+    val actuals: Map<String, Long> = emptyMap()
 ) {
     val isDeposit: Boolean get() = kind == Kind.INCOME && hasPercent
     val isLoanPercent: Boolean get() = kind == Kind.EXPENSE && hasPercent
@@ -262,6 +283,17 @@ fun percentStartMonth(row: Entry, reference: YearMonth): YearMonth = startMonthO
 /** Месяц окончания (endDate); null = бессрочный. */
 fun endMonth(row: Entry): YearMonth? = row.endDate?.yearMonth
 
+/**
+ * Эффективная сумма строки в месяц [m]: при [AmountMode.ACTUAL] берётся факт за этот месяц (если есть),
+ * иначе план.
+ */
+fun effectiveAmountCents(row: Entry, m: YearMonth): Long {
+    if (row.amountMode == AmountMode.ACTUAL) {
+        row.actuals[m.toString()]?.let { return it }
+    }
+    return row.amountCents
+}
+
 /** Капитал, добавляемый этой строкой в месяц [m] (копейки, положительное; знак применяется отдельно). */
 fun contributionCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
     val start = startMonthOf(row, reference)
@@ -271,9 +303,10 @@ fun contributionCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Lo
         val end = endMonth(row)
         if (end != null && m >= end) return 0L
     }
+    val amount = effectiveAmountCents(row, m)
     return when (row.periodicity) {
-        Periodicity.ONE_TIME -> if (m == start) row.amountCents else 0L
-        Periodicity.MONTHLY -> row.amountCents
+        Periodicity.ONE_TIME -> if (m == start) amount else 0L
+        Periodicity.MONTHLY -> amount
     }
 }
 
@@ -372,10 +405,15 @@ fun monthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): MonthFlow 
     var expense = 0L
     for (row in rows) {
         val sign = row.kind.sign
-        val cap = contributionCentsInMonth(row, m, reference)
-        if (cap != 0L) { if (sign > 0) income += cap else expense += cap }
-        val interest = interestCentsInMonth(row, m, reference)
-        if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
+        if (row.hasPercent) {
+            // процентная строка: в доход/расход идёт ТОЛЬКО начисленные проценты,
+            // сама сумма (тело/вклад) не считается ни доходом, ни расходом
+            val interest = interestCentsInMonth(row, m, reference)
+            if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
+        } else {
+            val cap = contributionCentsInMonth(row, m, reference)
+            if (cap != 0L) { if (sign > 0) income += cap else expense += cap }
+        }
     }
     return MonthFlow(m, income, expense)
 }
@@ -408,9 +446,13 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
     var incomeInterest = 0L
     var expenseInterest = 0L
     for (row in rows) {
-        if (row.kind == Kind.INCOME) incomeBase += row.amountCents else expenseBase += row.amountCents
-        val interest = accruedInterestCents(row, reference)
-        if (interest != 0L) { if (row.kind == Kind.INCOME) incomeInterest += interest else expenseInterest += interest }
+        if (row.hasPercent) {
+            // сама сумма вклада/кредита не идёт в доход/расход; проценты — ПОМЕСЯЧНО
+            val interest = interestCentsInMonth(row, reference, reference)
+            if (interest != 0L) { if (row.kind == Kind.INCOME) incomeInterest += interest else expenseInterest += interest }
+        } else {
+            if (row.kind == Kind.INCOME) incomeBase += row.amountCents else expenseBase += row.amountCents
+        }
     }
     val baseTotal = incomeBase - expenseBase
     val total = baseTotal + incomeInterest - expenseInterest
@@ -425,6 +467,7 @@ fun validate(row: Entry): List<String> {
     val errors = ArrayList<String>()
     if (row.name.isBlank()) errors.add("name: не заполнено название")
     if (row.amountCents < 0L) errors.add("amount: сумма не может быть отрицательной")
+    if (row.actuals.values.any { it < 0L }) errors.add("actuals: фактические суммы не могут быть отрицательными")
     if (row.periodicity == Periodicity.ONE_TIME && row.startDate == null) errors.add("startDate: для разовой строки нужна дата")
     if (row.hasPercent) {
         if (row.annualRatePercent < 0.0) errors.add("annualRatePercent: годовые проценты не могут быть отрицательными")

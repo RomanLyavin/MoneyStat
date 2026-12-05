@@ -84,11 +84,47 @@ class MoneyStatTest {
     @Test
     fun deposit_monthlyAccrual_annualRate() {
         val dep = percent("d", Kind.INCOME, "Вклад", 120_000, 12.0, AccrualMode.MONTHLY, SimpleDate(2026, 1, 1), SimpleDate(2027, 1, 1))
-        assertEquals(14_400, accruedInterestCents(dep, ref))
+        assertEquals(14_400, accruedInterestCents(dep, ref))          // за весь срок
         val t = totals(listOf(dep), ref)
-        assertEquals(120_000, t.incomeBaseCents)
-        assertEquals(14_400, t.incomeInterestCents)
-        assertEquals(134_400, t.totalCents)
+        // сумма вклада НЕ идёт в доход; проценты — помесячно (120000*0.12/12 = 1200)
+        assertEquals(0, t.incomeBaseCents)
+        assertEquals(1_200, t.incomeInterestCents)
+        assertEquals(1_200, t.totalCents)
+    }
+
+    @Test
+    fun percentPrincipalExcludedFromBaseAndFlow_onlyInterest() {
+        // Вклад 1000.00 под 13% годовых
+        val dep = percent("d", Kind.INCOME, "Вклад", 100_000, 13.0, AccrualMode.MONTHLY, SimpleDate(2026, 1, 1), null)
+        val t = totals(listOf(dep), ref)
+        assertEquals(0, t.incomeBaseCents)                       // 1000 сама не доход
+        assertEquals(1_083, t.incomeInterestCents)               // 1000*0,13/12 = 10,8333 -> 1083 коп.
+        assertEquals(1_083, t.totalCents)
+        val flow = monthFlow(listOf(dep), ref, ref)
+        assertEquals(1_083, flow.incomeCents)                   // в поток только проценты
+    }
+
+    @Test
+    fun actualsOverridePlanForMonth() {
+        val base = income(amountCents = 10_000, id = "s")
+        val actual = base.copy(
+            amountMode = AmountMode.ACTUAL,
+            actuals = mapOf("2026-12" to 60_000L)
+        )
+        assertEquals(60_000, effectiveAmountCents(actual, YearMonth(2026, 12)))
+        assertEquals(10_000, effectiveAmountCents(actual, YearMonth(2027, 1)))   // нет факта -> план
+        assertEquals(60_000, netMonth(listOf(actual), YearMonth(2026, 12), ref))
+        assertEquals(10_000, netMonth(listOf(actual), YearMonth(2027, 1), ref))
+        // плановый режим игнорирует факты
+        val planned = actual.copy(amountMode = AmountMode.PLANNED)
+        assertEquals(10_000, netMonth(listOf(planned), YearMonth(2026, 12), ref))
+    }
+
+    @Test
+    fun fromEpochDay_roundTrip() {
+        for (d in listOf(SimpleDate(1970, 1, 1), SimpleDate(2024, 2, 29), SimpleDate(2000, 12, 31), SimpleDate(1999, 1, 1))) {
+            assertEquals(d, SimpleDate.fromEpochDay(d.toEpochDay()))
+        }
     }
 
     @Test
@@ -126,10 +162,11 @@ class MoneyStatTest {
     @Test
     fun loanPercent_interestAddsToExpense() {
         val loan = percent("l", Kind.EXPENSE, "Кредит", 100_000_00, 12.0, AccrualMode.MONTHLY, SimpleDate(2026, 1, 1), SimpleDate(2027, 1, 1))
-        assertEquals(1_200_000, accruedInterestCents(loan, ref))
+        assertEquals(1_200_000, accruedInterestCents(loan, ref))        // за весь срок
         val t = totals(listOf(loan), ref)
-        assertEquals(1_200_000, t.expenseInterestCents)
-        assertEquals(-(100_000_00 + 1_200_000), t.totalCents)
+        assertEquals(0, t.expenseBaseCents)                              // тело кредита не расход
+        assertEquals(100_000, t.expenseInterestCents)                    // помесячно: 10000000*0.12/12
+        assertEquals(-100_000, t.totalCents)
     }
 
     // -------------------- Граничные случаи --------------------

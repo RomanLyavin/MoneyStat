@@ -15,7 +15,7 @@
             --accent:#4c8dff; --income:#3fb950; --expense:#f85149; --badgebg:#1f2a44; --badgetext:#9db8ff;
             --secbg:#30363d; --dangerbg:#3a1d1d; --box:#0d1117; --hover:#1f242c;
         }
-        *{box-sizing:border-box}
+        *{box-sizing:border-box; min-width:0}
         body { font-family: system-ui, Arial, sans-serif; margin:0; background:var(--bg); color:var(--text); }
         header { background:var(--accent); color:#fff; padding:16px 20px; }
         header h1 { margin:0; font-size:20px; }
@@ -24,27 +24,32 @@
         h1,h2 { font-size:18px; margin:0 0 12px; } h2{font-size:16px}
         table { width:100%; border-collapse:collapse; font-size:14px; }
         th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
-        th { color:var(--muted); font-weight:600; }
+        th { color:var(--muted); font-weight:600; white-space:nowrap; }
         .num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .nowrap { white-space:nowrap; }
         .income { color:var(--income); } .expense { color:var(--expense); }
+        .table-wrap { overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch; }
         .totals { display:flex; flex-wrap:wrap; gap:12px; margin-top:8px; }
-        .totals .box { background:var(--box); border-radius:8px; padding:10px 14px; min-width:160px; }
-        .totals .label { font-size:12px; color:var(--muted); } .totals .value { font-size:18px; font-weight:700; }
-        form { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
-        label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
-        input, select { padding:8px; border:1px solid var(--border2); border-radius:6px; font-size:14px; background:var(--card); color:var(--text); }
-        input[type=checkbox]{ width:auto; }
-        .row { grid-column:1/-1; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
-        button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:9px 14px; font-size:14px; cursor:pointer; }
+        .totals .box { background:var(--box); border-radius:8px; padding:10px 14px; flex:1 1 160px; min-width:0; }
+        .totals .label { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+        .totals .value { font-size:17px; font-weight:700; white-space:nowrap; overflow-wrap:normal; }
+        form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+        label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; min-width:0; }
+        input, select { padding:8px; border:1px solid var(--border2); border-radius:6px; font-size:14px; background:var(--card); color:var(--text); width:100%; max-width:100%; }
+        input[type=checkbox]{ width:auto; flex:0 0 auto; }
+        label.inline { flex-direction:row; align-items:center; gap:6px; white-space:nowrap; }
+        .row { grid-column:1/-1; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+        .row > * { min-width:0; }
+        button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:9px 14px; font-size:14px; cursor:pointer; white-space:nowrap; flex:0 0 auto; }
         button.secondary { background:var(--secbg); color:var(--text); } button.danger { background:var(--dangerbg); color:var(--expense); }
         button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); } button.wide{width:100%}
         .chip{ padding:4px 10px; } .chip-on{ background:var(--accent); color:#fff; }
-        .linkbtn{ padding:9px 14px; border-radius:6px; background:var(--secbg); text-decoration:none; color:var(--text); }
+        .linkbtn{ padding:9px 14px; border-radius:6px; background:var(--secbg); text-decoration:none; color:var(--text); white-space:nowrap; }
         .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
-        .err { color:var(--expense); font-size:12px; } .muted { color:var(--muted); font-size:12px; }
-        .badge { font-size:11px; background:var(--badgebg); color:var(--badgetext); border-radius:4px; padding:1px 6px; }
+        .err { color:var(--expense); font-size:12px; } .muted { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+        .badge { font-size:11px; background:var(--badgebg); color:var(--badgetext); border-radius:4px; padding:1px 6px; white-space:nowrap; }
         .row-between{ display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-        a{ color:var(--accent); }
+        a{ color:var(--accent); overflow-wrap:anywhere; }
     </style>
 </head>
 <body>

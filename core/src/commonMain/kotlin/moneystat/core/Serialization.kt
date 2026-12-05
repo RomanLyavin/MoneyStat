@@ -186,6 +186,15 @@ fun entryToJson(r: Entry): String {
     sb.append(",\"annualRatePercent\":").append(r.annualRatePercent)
     sb.append(",\"accrualMode\":\"").append(r.accrualMode.name).append('"')
     sb.append(",\"endDate\":").append(if (r.endDate == null) "null" else "\"" + r.endDate + "\"")
+    sb.append(",\"amountMode\":\"").append(r.amountMode.name).append('"')
+    sb.append(",\"actuals\":{")
+    var first = true
+    for ((k, v) in r.actuals) {
+        if (!first) sb.append(',')
+        first = false
+        sb.append('"').append(Json.escape(k)).append("\":").append(v)
+    }
+    sb.append('}')
     sb.append('}')
     return sb.toString()
 }
@@ -216,7 +225,11 @@ fun entriesFromJson(text: String): List<Entry> {
                 hasPercent = m["hasPercent"]?.boolOrNull() ?: false,
                 annualRatePercent = m["annualRatePercent"]?.doubleOrNull() ?: 0.0,
                 accrualMode = parseEnum<AccrualMode>(m["accrualMode"]?.strOrNull()) ?: AccrualMode.MONTHLY,
-                endDate = endDate
+                endDate = endDate,
+                amountMode = parseEnum<AmountMode>(m["amountMode"]?.strOrNull()) ?: AmountMode.PLANNED,
+                actuals = m["actuals"]?.obj()?.entries
+                    ?.mapNotNull { (k, v) -> v.longOrNull()?.let { k to it } }
+                    ?.toMap() ?: emptyMap()
             )
         )
     }
@@ -232,8 +245,24 @@ private inline fun <reified T : Enum<T>> parseEnum(name: String?): T? =
 
 val CSV_HEADER = listOf(
     "id", "kind", "name", "amountRub", "periodicity", "startDate",
-    "hasPercent", "annualRatePercent", "accrualMode", "endDate"
+    "hasPercent", "annualRatePercent", "accrualMode", "endDate", "amountMode", "actuals"
 )
+
+/** Факты для CSV: "2026-12=120000;2027-01=100000". */
+fun actualsToCsv(actuals: Map<String, Long>): String =
+    actuals.entries.joinToString(";") { (k, v) -> "$k=$v" }
+
+fun actualsFromCsv(s: String): Map<String, Long> {
+    val out = LinkedHashMap<String, Long>()
+    for (part in s.split(';')) {
+        val eq = part.indexOf('=')
+        if (eq <= 0) continue
+        val key = part.substring(0, eq).trim()
+        val value = part.substring(eq + 1).trim().toLongOrNull() ?: continue
+        if (key.isNotEmpty()) out[key] = value
+    }
+    return out
+}
 
 fun entriesToCsv(rows: List<Entry>): String {
     val sb = StringBuilder()
@@ -242,7 +271,7 @@ fun entriesToCsv(rows: List<Entry>): String {
         val cols = listOf(
             r.id, r.kind.name, r.name, centsToRubString(r.amountCents), r.periodicity.name,
             r.startDate?.toString() ?: "", r.hasPercent.toString(), r.annualRatePercent.toString(),
-            r.accrualMode.name, r.endDate?.toString() ?: ""
+            r.accrualMode.name, r.endDate?.toString() ?: "", r.amountMode.name, actualsToCsv(r.actuals)
         )
         sb.append(cols.joinToString(",") { csvEscape(it) }).append('\n')
     }
@@ -280,7 +309,9 @@ fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
                 hasPercent = col(6).equals("true", ignoreCase = true) || col(6) == "1",
                 annualRatePercent = col(7).replace(',', '.').toDoubleOrNull() ?: 0.0,
                 accrualMode = parseEnum<AccrualMode>(col(8)) ?: AccrualMode.MONTHLY,
-                endDate = endDate
+                endDate = endDate,
+                amountMode = parseEnum<AmountMode>(col(10)) ?: AmountMode.PLANNED,
+                actuals = actualsFromCsv(col(11))
             )
         )
         idx++

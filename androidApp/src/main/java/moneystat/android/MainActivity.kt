@@ -10,15 +10,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moneystat.android.update.*
@@ -37,11 +40,7 @@ class MainActivity : ComponentActivity() {
                 Surface {
                     val vm: MoneyStatViewModel = viewModel()
                     LaunchedEffect(Unit) { vm.init(ctx.filesDir) }
-                    MoneyStatScreen(
-                        vm = vm,
-                        dark = dark,
-                        onToggleDark = { dark = it; prefs.edit().putBoolean("dark", it).apply() }
-                    )
+                    MoneyStatScreen(vm = vm, dark = dark, onToggleDark = { dark = it; prefs.edit().putBoolean("dark", it).apply() })
                 }
             }
         }
@@ -56,9 +55,9 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingImportCsv by remember { mutableStateOf(false) }
-    var months by remember { mutableStateOf(3) }                       // 3 / 6 / 12
-    var addExpanded by remember { mutableStateOf(false) }              // «Добавить строку» свёрнуто
-    var editing by remember { mutableStateOf<Entry?>(null) }           // редактирование строки
+    var months by remember { mutableStateOf(3) }
+    var addExpanded by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Entry?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
         val data = pendingExport
@@ -75,51 +74,30 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
     val totals = vm.currentTotals
     val forecast = vm.forecastNextMonth
     val next = reference.plusMonths(1)
-    val sched = vm.schedule(months)
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column {
-                Text("MoneyStat", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Учёт финансов · рубли", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("MoneyStat", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Учёт финансов · рубли", style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("тёмная тема", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("тёмная тема", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Switch(checked = dark, onCheckedChange = onToggleDark)
             }
         }
         Spacer(Modifier.height(12.dp))
 
-        // (1) Движение по месяцам — первым
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Движение по месяцам", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(3, 6, 12).forEach { n ->
-                            FilterChip(selected = months == n, onClick = { months = n }, label = { Text("$n") })
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                sched.forEach { m ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${m.month.year}-${pad2(m.month.month)}")
-                        Text("+${formatRub(m.incomeCents)}", color = MaterialTheme.colorScheme.primary)
-                        Text("−${formatRub(m.expenseCents)}", color = MaterialTheme.colorScheme.error)
-                        Text(formatRub(m.netCents), fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
+        // (1) Движение по месяцам
+        MonthScheduleCard(vm.schedule(months), months) { months = it }
 
         Spacer(Modifier.height(12.dp))
 
-        // (2) Добавить строку — под таблицей, скрывающееся; + редактирование
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
+        // (2) Добавить строку (свёрнуто) + редактирование
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
                 TextButton(onClick = { addExpanded = !addExpanded; if (!addExpanded) editing = null }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (editing != null) "Редактировать строку" else "Добавить строку", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(if (editing != null) "Редактировать строку" else "Добавить строку", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                     Spacer(Modifier.weight(1f))
                     Text(if (addExpanded) "▾" else "▸")
                 }
@@ -140,15 +118,15 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         Spacer(Modifier.height(12.dp))
 
         // (3) Итого
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Итого", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                MoneyLine("Доходы (сумма)", formatRub(totals.incomeBaseCents))
-                MoneyLine("Расходы (сумма)", formatRub(totals.expenseBaseCents))
+                MoneyLine("Доходы (без вкладов)", formatRub(totals.incomeBaseCents))
+                MoneyLine("Расходы (без кредитов)", formatRub(totals.expenseBaseCents))
                 MoneyLine("Итого по сумме", formatRub(totals.baseTotalCents))
-                MoneyLine("+ проценты доходов", formatRub(totals.incomeInterestCents))
-                MoneyLine("− проценты расходов", formatRub(totals.expenseInterestCents))
+                MoneyLine("+ проценты доходов (мес.)", formatRub(totals.incomeInterestCents))
+                MoneyLine("− проценты расходов (мес.)", formatRub(totals.expenseInterestCents))
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Итого с процентами: ${formatRub(totals.totalCents)}", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
@@ -163,29 +141,25 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         Spacer(Modifier.height(12.dp))
 
         // (4) Таблица + экспорт/импорт
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Таблица", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { pendingExport = "application/json" to vm.exportJson(); exportLauncher.launch("moneystat.json") }) { Text("Экспорт JSON") }
-                    Button(onClick = { pendingExport = "text/csv" to vm.exportCsv(); exportLauncher.launch("moneystat.csv") }) { Text("Экспорт CSV") }
+                    Button(onClick = { pendingExport = "application/json" to vm.exportJson(); exportLauncher.launch("moneystat.json") }, modifier = Modifier.weight(1f)) { Text("Экспорт JSON", maxLines = 1) }
+                    Button(onClick = { pendingExport = "text/csv" to vm.exportCsv(); exportLauncher.launch("moneystat.csv") }, modifier = Modifier.weight(1f)) { Text("Экспорт CSV", maxLines = 1) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { pendingImportCsv = false; importLauncher.launch(arrayOf("application/json", "*/*")) }) { Text("Импорт JSON") }
-                    Button(onClick = { pendingImportCsv = true; importLauncher.launch(arrayOf("text/csv", "*/*")) }) { Text("Импорт CSV") }
+                    Button(onClick = { pendingImportCsv = false; importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт JSON", maxLines = 1) }
+                    Button(onClick = { pendingImportCsv = true; importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт CSV", maxLines = 1) }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     rows.forEach { r ->
-                        EntryCard(
-                            r = r, interest = vm.interestFor(r),
-                            onDelete = { vm.remove(r.id) },
-                            onEdit = { editing = r; addExpanded = true }
-                        )
+                        EntryCard(r = r, interest = vm.interestFor(r), onDelete = { vm.remove(r.id) }, onEdit = { editing = r; addExpanded = true })
                     }
                 }
             }
@@ -193,7 +167,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 
         Spacer(Modifier.height(12.dp))
 
-        // (5) О программе / Поддержать / баг / обновления — внизу
+        // (5) О программе и т.д. внизу
         ServiceSection()
 
         Spacer(Modifier.height(24.dp))
@@ -201,46 +175,107 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 }
 
 @Composable
+fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, onMonths: (Int) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Движение по месяцам", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(3, 6, 12).forEach { n ->
+                        FilterChip(selected = months == n, onClick = { onMonths(n) }, label = { Text("$n", maxLines = 1) })
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            sched.forEach { m ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${m.month.year}-${pad2(m.month.month)}", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(formatRub(m.netCents), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Text("Доходы: ${formatRub(m.incomeCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Расходы: ${formatRub(m.expenseCents)}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
 fun MoneyLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
 }
 
 @Composable
 fun EntryCard(r: Entry, interest: Long, onDelete: () -> Unit, onEdit: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text((if (r.kind == Kind.INCOME) "Доход" else "Расход") + " · " + r.name, fontWeight = FontWeight.Bold)
                     Text(
                         (if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово") + (r.startDate?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    Text(formatRub(r.amountCents), fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = onEdit) { Text("Изменить") }
-                        Button(onClick = onDelete) { Text("Удалить") }
-                    }
-                }
+                Text(formatRub(r.amountCents), fontWeight = FontWeight.Bold, maxLines = 1)
             }
             if (r.hasPercent) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     (if (r.kind == Kind.INCOME) "вклад" else "проценты") + " · годовых ${r.annualRatePercent}% · " + accrualLabel(r.accrualMode) +
-                        " · " + (r.endDate?.let { "до $it" } ?: "бессрочно") + " · начислено ${formatRub(interest)}",
+                        " · " + (r.endDate?.let { "до $it" } ?: "бессрочно") + " · в месяц ${formatRub(interest)}",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+            if (r.amountMode == AmountMode.ACTUAL) {
+                Text("фактически · ${r.actuals.size} мес.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Изменить", maxLines = 1) }
+                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Удалить", maxLines = 1) }
             }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateField(label: String, value: SimpleDate?, onChange: (SimpleDate?) -> Unit, hint: String? = null) {
+    var show by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value?.toString() ?: "",
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label, maxLines = 1) },
+            placeholder = if (hint != null) { { Text(hint) } } else null,
+            trailingIcon = { TextButton(onClick = { show = true }) { Text("Выбрать", maxLines = 1) } },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (value != null) {
+            TextButton(onClick = { onChange(null) }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) { Text("Очистить", style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+    if (show) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = value?.toEpochDay()?.times(86_400_000L))
+        DatePickerDialog(
+            onDismissRequest = { show = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    onChange(state.selectedDateMillis?.let { SimpleDate.fromEpochDay(floorDiv(it, 86_400_000L)) })
+                    show = false
+                }) { Text("ОК") }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Отмена") } }
+        ) { DatePicker(state = state) }
+    }
+}
+
 @Composable
 fun AddEntryForm(
     validate: (Entry) -> List<String>,
@@ -252,81 +287,108 @@ fun AddEntryForm(
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
     var amount by remember(existing) { mutableStateOf(existing?.amountCents?.let { centsToRubString(it).replace('.', ',') } ?: "") }
     var periodicityName by remember(existing) { mutableStateOf(existing?.periodicity?.name ?: "MONTHLY") }
-    var startDate by remember(existing) { mutableStateOf(existing?.startDate?.toString() ?: "") }
+    var startDate by remember(existing) { mutableStateOf(existing?.startDate) }
     var hasPercent by remember(existing) { mutableStateOf(existing?.hasPercent ?: false) }
     var rate by remember(existing) { mutableStateOf(existing?.annualRatePercent?.let { numStr(it) } ?: "") }
     var accrualName by remember(existing) { mutableStateOf(existing?.accrualMode?.name ?: "MONTHLY") }
-    var endDate by remember(existing) { mutableStateOf(existing?.endDate?.toString() ?: "") }   // дата окончания; пусто = бессрочно
+    var endDate by remember(existing) { mutableStateOf(existing?.endDate) }
+    var amountMode by remember(existing) { mutableStateOf(existing?.amountMode ?: AmountMode.PLANNED) }
+    var actuals by remember(existing) { mutableStateOf(existing?.actuals ?: emptyMap()) }
+    var actualMonth by remember { mutableStateOf(SimpleDate.today().toString().take(7)) }
+    var actualAmount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = kindName == "INCOME", onClick = { kindName = "INCOME" }, label = { Text("Доход") })
-                FilterChip(selected = kindName == "EXPENSE", onClick = { kindName = "EXPENSE" }, label = { Text("Расход") })
-            }
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Сумма, ₽") }, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = periodicityName == "MONTHLY", onClick = { periodicityName = "MONTHLY" }, label = { Text("Ежемесячно") })
-                FilterChip(selected = periodicityName == "ONE_TIME", onClick = { periodicityName = "ONE_TIME" }, label = { Text("Разово") })
-            }
-            OutlinedTextField(
-                value = startDate, onValueChange = { startDate = it },
-                label = { Text(if (periodicityName == "ONE_TIME") "Дата (ГГГГ-ММ-ДД)" else "Дата начала (необяз.)") },
-                modifier = Modifier.fillMaxWidth()
-            )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = kindName == "INCOME", onClick = { kindName = "INCOME" }, label = { Text("Доход", maxLines = 1) })
+            FilterChip(selected = kindName == "EXPENSE", onClick = { kindName = "EXPENSE" }, label = { Text("Расход", maxLines = 1) })
+        }
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Сумма, ₽") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = periodicityName == "MONTHLY", onClick = { periodicityName = "MONTHLY" }, label = { Text("Ежемесячно", maxLines = 1) })
+            FilterChip(selected = periodicityName == "ONE_TIME", onClick = { periodicityName = "ONE_TIME" }, label = { Text("Разово", maxLines = 1) })
+        }
+        DateField(
+            label = if (periodicityName == "ONE_TIME") "Дата" else "Дата начала",
+            value = startDate,
+            onChange = { startDate = it }
+        )
 
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = hasPercent, onCheckedChange = { hasPercent = it })
-                Text(if (kindName == "INCOME") "Вклад (проценты)" else "Проценты (кредит)")
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(checked = hasPercent, onCheckedChange = { hasPercent = it })
+            Text(if (kindName == "INCOME") "Вклад (проценты)" else "Проценты (кредит)", maxLines = 1)
+        }
 
-            if (hasPercent) {
-                OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Годовые %") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = accrualName == "MONTHLY", onClick = { accrualName = "MONTHLY" }, label = { Text("Помесячно") })
-                    FilterChip(selected = accrualName == "DAILY", onClick = { accrualName = "DAILY" }, label = { Text("Ежедневно") })
-                    FilterChip(selected = accrualName == "AT_END", onClick = { accrualName = "AT_END" }, label = { Text("В конце срока") })
+        if (hasPercent) {
+            OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Годовые %") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = accrualName == "MONTHLY", onClick = { accrualName = "MONTHLY" }, label = { Text("Помесячно", maxLines = 1) })
+                FilterChip(selected = accrualName == "DAILY", onClick = { accrualName = "DAILY" }, label = { Text("Ежедневно", maxLines = 1) })
+                FilterChip(selected = accrualName == "AT_END", onClick = { accrualName = "AT_END" }, label = { Text("В конце срока", maxLines = 1) })
+            }
+            DateField(label = "Дата окончания", value = endDate, onChange = { endDate = it }, hint = "бессрочно")
+            if (accrualName == "AT_END") {
+                Text("«В конце срока» работает при заданной дате окончания; бессрочный → помесячно.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        // планово / фактически
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = amountMode == AmountMode.PLANNED, onClick = { amountMode = AmountMode.PLANNED }, label = { Text("Планово", maxLines = 1) })
+            FilterChip(selected = amountMode == AmountMode.ACTUAL, onClick = { amountMode = AmountMode.ACTUAL }, label = { Text("Фактически", maxLines = 1) })
+        }
+        if (amountMode == AmountMode.ACTUAL) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = actualMonth, onValueChange = { actualMonth = it }, label = { Text("Месяц") }, placeholder = { Text("2026-12") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = actualAmount, onValueChange = { actualAmount = it }, label = { Text("Факт, ₽") }, modifier = Modifier.weight(1f))
+            }
+            Button(onClick = {
+                val ym = YearMonth.parse(actualMonth)
+                val cents = parseRubToCents(actualAmount)
+                when {
+                    ym == null -> error = "Месяц в формате ГГГГ-ММ"
+                    cents == null -> error = "Некорректная сумма факта"
+                    else -> { actuals = actuals + (ym.toString() to cents); actualMonth = ym.toString(); actualAmount = ""; error = "" }
                 }
-                // дата окончания вместо «срока, мес.»; пусто = бессрочный + начислять каждый месяц
-                OutlinedTextField(
-                    value = endDate, onValueChange = { endDate = it },
-                    label = { Text("Дата окончания (ГГГГ-ММ-ДД; пусто = бессрочно)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (accrualName == "AT_END") {
-                    Text("«В конце срока» работает при заданной дате окончания; бессрочный → помесячно.", style = MaterialTheme.typography.bodySmall)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Записать факт") }
+            for ((k, v) in actuals.toSortedMap()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("$k: ${formatRub(v)}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    TextButton(onClick = { actuals = actuals - k }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("×") }
                 }
             }
+            Text("Для месяцев без факта используется плановая сумма.", style = MaterialTheme.typography.bodySmall)
+        }
 
-            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    val kind = if (kindName == "EXPENSE") Kind.EXPENSE else Kind.INCOME
-                    val amountCents = parseRubToCents(amount)
-                    if (amountCents == null) { error = "Некорректная сумма" } else {
-                        val periodicity = if (periodicityName == "ONE_TIME") Periodicity.ONE_TIME else Periodicity.MONTHLY
-                        val accrual = when (accrualName) { "DAILY" -> AccrualMode.DAILY; "AT_END" -> AccrualMode.AT_END; else -> AccrualMode.MONTHLY }
-                        val entry = Entry(
-                            id = existing?.id ?: "",
-                            kind = kind,
-                            name = name.trim(),
-                            amountCents = amountCents,
-                            periodicity = periodicity,
-                            startDate = SimpleDate.parse(startDate.trim()),
-                            hasPercent = hasPercent,
-                            annualRatePercent = rate.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                            accrualMode = accrual,
-                            endDate = SimpleDate.parse(endDate.trim())
-                        )
-                        val problems = validate(entry)
-                        if (problems.isNotEmpty()) error = problems.joinToString("; ") else { onSubmit(entry); error = "" }
-                    }
-                }, modifier = Modifier.weight(1f)) { Text(if (existing != null) "Сохранить" else "Добавить") }
-                if (onCancel != null) { TextButton(onClick = onCancel) { Text("Отмена") } }
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val kind = if (kindName == "EXPENSE") Kind.EXPENSE else Kind.INCOME
+                val amountCents = parseRubToCents(amount)
+                if (amountCents == null) { error = "Некорректная сумма" } else {
+                    val periodicity = if (periodicityName == "ONE_TIME") Periodicity.ONE_TIME else Periodicity.MONTHLY
+                    val accrual = when (accrualName) { "DAILY" -> AccrualMode.DAILY; "AT_END" -> AccrualMode.AT_END; else -> AccrualMode.MONTHLY }
+                    val entry = Entry(
+                        id = existing?.id ?: "",
+                        kind = kind,
+                        name = name.trim(),
+                        amountCents = amountCents,
+                        periodicity = periodicity,
+                        startDate = startDate,
+                        hasPercent = hasPercent,
+                        annualRatePercent = rate.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                        accrualMode = accrual,
+                        endDate = endDate,
+                        amountMode = amountMode,
+                        actuals = actuals
+                    )
+                    val problems = validate(entry)
+                    if (problems.isNotEmpty()) error = problems.joinToString("; ") else { onSubmit(entry); error = "" }
+                }
+            }, modifier = Modifier.weight(1f)) { Text(if (existing != null) "Сохранить" else "Добавить") }
+            if (onCancel != null) { TextButton(onClick = onCancel) { Text("Отмена") } }
         }
     }
 }
@@ -345,7 +407,7 @@ private fun numStr(d: Double): String {
 }
 
 // ---------------------------------------------------------------------------
-// «О программе» / «Поддержать» / «поделиться багом» / Обновления (как в Online-Challenges)
+// Сервис: О программе / Поддержать / баг / обновления
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -377,21 +439,20 @@ fun ServiceSection() {
 
     LaunchedEffect(updateState) { val s = updateState; if (s is UpdateState.Ready) tryStartInstall(s.file) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("О программе · Обновления", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
             Text("MoneyStat ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(4.dp))
-            Text("Веб-версия: ${ctx.getString(R.string.web_url)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showAbout = true }) { Text("О программе") }
-                Button(onClick = { showSupport = true }) { Text("Поддержать") }
-                Button(onClick = { showBug = true }) { Text(stringResource(R.string.bug_report_button)) }
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { updVm.check(currentVersion) }, modifier = Modifier.fillMaxWidth()) { Text("Обновить (GitHub)") }
+            Text(
+                "Веб-версия: ${ctx.getString(R.string.web_url)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { openUrl(ctx, ctx.getString(R.string.web_url)) }
+            )
+            Button(onClick = { showAbout = true }, modifier = Modifier.fillMaxWidth()) { Text("О программе", maxLines = 1) }
+            Button(onClick = { showSupport = true }, modifier = Modifier.fillMaxWidth()) { Text("Поддержать", maxLines = 1) }
+            Button(onClick = { showBug = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.bug_report_button), maxLines = 1) }
+            Button(onClick = { updVm.check(currentVersion) }, modifier = Modifier.fillMaxWidth()) { Text("Обновить (GitHub)", maxLines = 1) }
         }
     }
 
