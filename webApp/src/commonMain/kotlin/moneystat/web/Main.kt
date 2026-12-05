@@ -333,7 +333,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.5.0"
+const val WEB_VERSION = "1.6.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"

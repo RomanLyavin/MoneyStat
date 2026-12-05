@@ -377,6 +377,18 @@ class MoneyStatTest {
         assertEquals(1_083_333, monthlyInterestCents(daily, YearMonth(2026, 12), ref))
     }
 
+    /** AT_END: проценты попадают в доход месяца закрытия (16.12), а не размазываются по месяцам. */
+    @Test
+    fun atEnd_closingMonth_interestInDecemberTotals() {
+        val dep = percent("d", Kind.INCOME, "Вера Фин. Вклад1", 140_000_000, 14.0, AccrualMode.AT_END, SimpleDate(2026, 9, 16), SimpleDate(2026, 12, 16), periodicity = Periodicity.MONTHLY)
+        val dec = totals(listOf(dep), YearMonth(2026, 12))
+        // 48 239,26 ₽ = сент(14 дн) + окт + ноя + дек(15 дн)
+        assertEquals(4_823_926, dec.monthIncomeCents)
+        assertEquals(dec.startBalanceCents + dec.monthIncomeCents - dec.monthExpenseCents, dec.endBalanceCents)
+        // в октябре выплаты нет
+        assertEquals(0, totals(listOf(dep), YearMonth(2026, 10)).monthIncomeCents)
+    }
+
     @Test
     fun defaultSort_incomeAlphabeticalThenExpense() {
         val rows = listOf(

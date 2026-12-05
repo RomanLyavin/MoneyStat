@@ -432,21 +432,22 @@ fun monthlyInterestCents(row: Entry, m: YearMonth, reference: YearMonth): Long {
 /** Проценты за весь срок `[start..end]` (включая неполный месяц закрытия), одним платежом. */
 private fun accruedSimpleInterest(row: Entry, start: YearMonth, end: YearMonth, reference: YearMonth): Long {
     val rate = row.annualRatePercent / 100.0
-    var total = 0.0
+    var total = 0L
     var cur = start
     var guard = 0
     while (cur <= end && guard < 100000) {
         val principal = principalCentsInMonth(row, cur, reference)
         val partial = partialDaysInMonth(row, cur)
+        // округляем каждый месяц, как в колонке «%/мес», чтобы суммы совпадали
         total += when {
-            partial != null -> principal * rate * partial.toDouble() / 365.0
-            row.accrualMode == AccrualMode.DAILY -> principal * rate * cur.daysInMonth().toDouble() / 365.0
-            else -> principal * rate / 12.0
+            partial != null -> roundCents(principal * rate * partial.toDouble() / 365.0)
+            row.accrualMode == AccrualMode.DAILY -> roundCents(principal * rate * cur.daysInMonth().toDouble() / 365.0)
+            else -> roundCents(principal * rate / 12.0)
         }
         cur = cur.plusMonths(1)
         guard++
     }
-    return roundCents(total)
+    return total
 }
 
 /** Сумма начисленных процентов (копейки, положительное). */
@@ -503,7 +504,8 @@ fun accrualMonthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): Mon
     for (row in rows) {
         val sign = row.kind.sign
         if (row.hasPercent) {
-            val interest = monthlyInterestCents(row, m, reference)
+            // фактическое начисление месяца: для AT_END вся сумма выплачивается в месяце закрытия
+            val interest = interestCentsInMonth(row, m, reference)
             if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
         } else {
             val cap = contributionCentsInMonth(row, m, reference)
@@ -524,7 +526,8 @@ fun balanceMonthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): Mon
         val sign = row.kind.sign
         val cap = contributionCentsInMonth(row, m, reference)   // для %-строки — тело один раз
         if (cap != 0L) { if (sign > 0) income += cap else expense += cap }
-        val interest = monthlyInterestCents(row, m, reference)
+        // фактическое начисление: AT_END учитывается в месяце закрытия
+        val interest = interestCentsInMonth(row, m, reference)
         if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
     }
     return MonthFlow(m, income, expense)
@@ -611,8 +614,8 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
         startBalanceCents = start,
         monthIncomeCents = flow.incomeCents,
         monthExpenseCents = flow.expenseCents,
-        // тело, начавшееся в этом месяце, добавляется к балансу, но не в доходы/расходы
-        endBalanceCents = start + flow.netCents + percentPrincipalInMonth(rows, reference, reference)
+        // строгое тождество: в конце = в начале + доходы − расходы
+        endBalanceCents = start + flow.netCents
     )
 }
 
