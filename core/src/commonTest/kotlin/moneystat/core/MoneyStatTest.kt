@@ -305,4 +305,44 @@ class MoneyStatTest {
     fun floorDivMod_negative() {
         assertEquals(-1, floorDiv(-1, 12)); assertEquals(11, floorMod(-1, 12)); assertEquals(YearMonth(2026, 12), YearMonth(2027, 1).plusMonths(-1))
     }
+
+    /** Регрессия: вклад 1 000 000 ₽ под 14,7% = 12 250 ₽/мес, а не 24 500 (тело не должно добавляться каждый месяц). */
+    @Test
+    fun monthlyPercentRow_principalAddedOnce() {
+        val dep = percent(
+            "d", Kind.INCOME, "Вклад", 100_000_000, 14.7, AccrualMode.MONTHLY,
+            SimpleDate(2026, 1, 1), SimpleDate(2027, 1, 1), periodicity = Periodicity.MONTHLY
+        )
+        // 1 000 000 ₽ * 0,147 / 12 = 12 250 ₽ = 1 225 000 коп.
+        assertEquals(1_225_000, interestCentsInMonth(dep, YearMonth(2026, 12), ref))
+        assertEquals(1_225_000, monthlyInterestCents(dep, YearMonth(2026, 12), ref))
+        assertEquals(1_225_000, totals(listOf(dep), ref).incomeInterestCents)
+    }
+
+    @Test
+    fun totals_fourMonthlyFields_areConsistentAndExcludeDepositBody() {
+        val rows = listOf(
+            income(amountCents = 100_000),
+            expense(amountCents = 40_000),
+            percent("d", Kind.INCOME, "Вклад", 100_000_000, 14.7, AccrualMode.MONTHLY, SimpleDate(2026, 1, 1), null)
+        )
+        val t = totals(rows, ref)
+        assertEquals(t.startBalanceCents + t.monthIncomeCents - t.monthExpenseCents, t.endBalanceCents)
+        // доход месяца: 1000,00 обычный доход + 122,50 проценты (12 250 ₽? нет: 100000000 коп * 0.147/12 = 1 225 000 коп = 12 250 ₽)
+        assertEquals(100_000 + 1_225_000, t.monthIncomeCents)
+        assertEquals(40_000, t.monthExpenseCents)
+        // тело вклада (100 000 000 коп) НЕ попадает ни в доходы, ни в расходы
+        assertTrue(t.monthIncomeCents < 100_000_000L)
+    }
+
+    @Test
+    fun balanceAtStart_accumulatesPastMonths() {
+        val rows = listOf(
+            income(amountCents = 10_000, startDate = SimpleDate(2026, 1, 1))   // ежемесячно с января
+        )
+        // на начало декабря 2026: 11 месяцев (янв..ноя) по 10 000
+        assertEquals(110_000, balanceAtStartCents(rows, YearMonth(2026, 12)))
+        // на начало января: 0
+        assertEquals(0, balanceAtStartCents(rows, YearMonth(2026, 1)))
+    }
 }

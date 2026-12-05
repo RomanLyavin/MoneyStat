@@ -171,7 +171,15 @@ data class Totals(
     val baseTotalCents: Long,
     val incomeInterestCents: Long,
     val expenseInterestCents: Long,
-    val totalCents: Long
+    val totalCents: Long,
+    /** Баланс (доходы−расходы) на начало текущего месяца. */
+    val startBalanceCents: Long = 0L,
+    /** Доходы текущего месяца (обычные + начисленные проценты в пересчёте на месяц). */
+    val monthIncomeCents: Long = 0L,
+    /** Расходы текущего месяца. */
+    val monthExpenseCents: Long = 0L,
+    /** Баланс на конец текущего месяца. */
+    val endBalanceCents: Long = 0L
 )
 
 /** Движение денег за месяц. Копейки. */
@@ -298,10 +306,12 @@ fun effectiveAmountCents(row: Entry, m: YearMonth): Long {
 fun contributionCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
     val start = startMonthOf(row, reference)
     if (m < start) return 0L
-    // для процентных строк с датой окончания взносы прекращаются по истечении срока; бессрочный — продолжается
     if (row.hasPercent) {
+        // Тело вклада/кредита добавляется ОДИН раз в месяц начала, независимо от периодичности.
+        // Иначе при «ежемесячно» база удваивалась и проценты считались с 2 000 000 вместо 1 000 000.
         val end = endMonth(row)
         if (end != null && m >= end) return 0L
+        return if (m == start) effectiveAmountCents(row, m) else 0L
     }
     val amount = effectiveAmountCents(row, m)
     return when (row.periodicity) {
@@ -355,6 +365,24 @@ fun interestCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
         AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
         AccrualMode.MONTHLY -> roundCents(principal * rate / 12.0)
         AccrualMode.AT_END -> 0L
+    }
+}
+
+/**
+ * Проценты, НАЧИСЛЕННЫЕ в месяце [m] (в пересчёте на месяц), независимо от того, когда выплачиваются.
+ * Для `AT_END` это ежемесячное начисление (а не выплата в конце) — для колонки «%/мес» и итогов.
+ */
+fun monthlyInterestCents(row: Entry, m: YearMonth, reference: YearMonth): Long {
+    if (!row.hasPercent || row.amountCents <= 0L || row.annualRatePercent <= 0.0) return 0L
+    val start = percentStartMonth(row, reference)
+    if (m < start) return 0L
+    val end = endMonth(row)
+    if (end != null && m >= end) return 0L
+    val principal = principalCentsInMonth(row, m, reference)
+    val rate = row.annualRatePercent / 100.0
+    return when (row.accrualMode) {
+        AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
+        AccrualMode.MONTHLY, AccrualMode.AT_END -> roundCents(principal * rate / 12.0)
     }
 }
 
@@ -420,6 +448,45 @@ fun monthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): MonthFlow 
 
 fun netMonth(rows: List<Entry>, m: YearMonth, reference: YearMonth): Long = monthFlow(rows, m, reference).netCents
 
+/**
+ * Поток за месяц для ИТОГОВ: проценты берутся начисленные за месяц ([monthlyInterestCents]),
+ * а не выплаченные (у `AT_END` выплата в конце срока). Тело вклада/кредита не входит.
+ */
+fun accrualMonthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): MonthFlow {
+    var income = 0L
+    var expense = 0L
+    for (row in rows) {
+        val sign = row.kind.sign
+        if (row.hasPercent) {
+            val interest = monthlyInterestCents(row, m, reference)
+            if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
+        } else {
+            val cap = contributionCentsInMonth(row, m, reference)
+            if (cap != 0L) { if (sign > 0) income += cap else expense += cap }
+        }
+    }
+    return MonthFlow(m, income, expense)
+}
+
+/** Самый ранний месяц, в котором есть данные (для накопительного баланса). */
+fun firstMonth(rows: List<Entry>, reference: YearMonth): YearMonth? =
+    rows.minOfOrNull { startMonthOf(it, reference) }
+
+/** Баланс (доходы−расходы) на начало месяца [reference]: сумма потоков за все месяцы до него. */
+fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
+    val first = firstMonth(rows, reference) ?: return 0L
+    if (first >= reference) return 0L
+    var sum = 0L
+    var cur = first
+    var guard = 0
+    while (cur < reference && guard < 100000) {
+        sum += accrualMonthFlow(rows, cur, reference).netCents
+        cur = cur.plusMonths(1)
+        guard++
+    }
+    return sum
+}
+
 /** Прогноз за месяц: чистый поток следующего календарного месяца относительно [reference]. */
 fun forecastNextMonthCents(rows: List<Entry>, reference: YearMonth): Long = netMonth(rows, reference.plusMonths(1), reference)
 
@@ -447,8 +514,8 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
     var expenseInterest = 0L
     for (row in rows) {
         if (row.hasPercent) {
-            // сама сумма вклада/кредита не идёт в доход/расход; проценты — ПОМЕСЯЧНО
-            val interest = interestCentsInMonth(row, reference, reference)
+            // сама сумма вклада/кредита не идёт в доход/расход; проценты — ПОМЕСЯЧНО (начисление)
+            val interest = monthlyInterestCents(row, reference, reference)
             if (interest != 0L) { if (row.kind == Kind.INCOME) incomeInterest += interest else expenseInterest += interest }
         } else {
             if (row.kind == Kind.INCOME) incomeBase += row.amountCents else expenseBase += row.amountCents
@@ -456,7 +523,20 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
     }
     val baseTotal = incomeBase - expenseBase
     val total = baseTotal + incomeInterest - expenseInterest
-    return Totals(incomeBase, expenseBase, baseTotal, incomeInterest, expenseInterest, total)
+    val start = balanceAtStartCents(rows, reference)
+    val flow = accrualMonthFlow(rows, reference, reference)
+    return Totals(
+        incomeBaseCents = incomeBase,
+        expenseBaseCents = expenseBase,
+        baseTotalCents = baseTotal,
+        incomeInterestCents = incomeInterest,
+        expenseInterestCents = expenseInterest,
+        totalCents = total,
+        startBalanceCents = start,
+        monthIncomeCents = flow.incomeCents,
+        monthExpenseCents = flow.expenseCents,
+        endBalanceCents = start + flow.netCents
+    )
 }
 
 // ---------------------------------------------------------------------------

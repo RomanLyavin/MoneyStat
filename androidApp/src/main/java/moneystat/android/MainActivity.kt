@@ -73,7 +73,6 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 
     val totals = vm.currentTotals
     val forecast = vm.forecastNextMonth
-    val next = reference.plusMonths(1)
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +88,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         Spacer(Modifier.height(12.dp))
 
         // (1) Движение по месяцам
-        MonthScheduleCard(vm.schedule(months), months) { months = it }
+        MonthScheduleCard(vm.schedule(months), months, forecast, reference.plusMonths(1)) { months = it }
 
         Spacer(Modifier.height(12.dp))
 
@@ -109,7 +108,8 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                             if (editing != null) vm.update(entry) else vm.add(entry)
                             editing = null; addExpanded = false
                         },
-                        onCancel = { editing = null }
+                        onCancel = { editing = null },
+                        onDelete = editing?.let { e -> { vm.remove(e.id); editing = null; addExpanded = false } }
                     )
                 }
             }
@@ -120,21 +120,13 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         // (3) Итого
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Итого", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Итого за ${reference.year}-${pad2(reference.month)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                MoneyLine("Доходы (без вкладов)", formatRub(totals.incomeBaseCents))
-                MoneyLine("Расходы (без кредитов)", formatRub(totals.expenseBaseCents))
-                MoneyLine("Итого по сумме", formatRub(totals.baseTotalCents))
-                MoneyLine("+ проценты доходов (мес.)", formatRub(totals.incomeInterestCents))
-                MoneyLine("− проценты расходов (мес.)", formatRub(totals.expenseInterestCents))
+                MoneyLine("Сумма вначале", formatRub(totals.startBalanceCents))
+                MoneyLine("Доходы", formatRub(totals.monthIncomeCents))
+                MoneyLine("Расходы", formatRub(totals.monthExpenseCents))
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Итого с процентами: ${formatRub(totals.totalCents)}", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Прогноз за месяц ${next.year}-${pad2(next.month)}: ${formatRub(forecast)}",
-                    color = if (forecast >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Сумма в конце: ${formatRub(totals.endBalanceCents)}", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -145,6 +137,16 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
             Column(Modifier.padding(16.dp)) {
                 Text("Таблица", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
+                if (rows.isEmpty()) {
+                    Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    rows.forEach { r ->
+                        EntryCard(r = r, interest = vm.interestFor(r), onEdit = { editing = r; addExpanded = true })
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { pendingExport = "application/json" to vm.exportJson(); exportLauncher.launch("moneystat.json") }, modifier = Modifier.weight(1f)) { Text("Экспорт JSON", maxLines = 1) }
                     Button(onClick = { pendingExport = "text/csv" to vm.exportCsv(); exportLauncher.launch("moneystat.csv") }, modifier = Modifier.weight(1f)) { Text("Экспорт CSV", maxLines = 1) }
@@ -153,14 +155,6 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { pendingImportCsv = false; importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт JSON", maxLines = 1) }
                     Button(onClick = { pendingImportCsv = true; importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт CSV", maxLines = 1) }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (rows.isEmpty()) {
-                    Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    rows.forEach { r ->
-                        EntryCard(r = r, interest = vm.interestFor(r), onDelete = { vm.remove(r.id) }, onEdit = { editing = r; addExpanded = true })
-                    }
                 }
             }
         }
@@ -175,7 +169,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 }
 
 @Composable
-fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, onMonths: (Int) -> Unit) {
+fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, forecast: Long, nextMonth: YearMonth, onMonths: (Int) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -198,6 +192,12 @@ fun MonthScheduleCard(sched: List<MonthFlow>, months: Int, onMonths: (Int) -> Un
                 }
                 HorizontalDivider()
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Прогноз на ${nextMonth.year}-${pad2(nextMonth.month)}: ${formatRub(forecast)}",
+                fontWeight = FontWeight.Bold,
+                color = if (forecast >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
         }
     }
 }
@@ -211,7 +211,7 @@ fun MoneyLine(label: String, value: String) {
 }
 
 @Composable
-fun EntryCard(r: Entry, interest: Long, onDelete: () -> Unit, onEdit: () -> Unit) {
+fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -227,8 +227,8 @@ fun EntryCard(r: Entry, interest: Long, onDelete: () -> Unit, onEdit: () -> Unit
             if (r.hasPercent) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    (if (r.kind == Kind.INCOME) "вклад" else "проценты") + " · годовых ${r.annualRatePercent}% · " + accrualLabel(r.accrualMode) +
-                        " · " + (r.endDate?.let { "до $it" } ?: "бессрочно") + " · в месяц ${formatRub(interest)}",
+                    (if (r.kind == Kind.INCOME) "вклад" else "проценты") + " · ${r.annualRatePercent}% · " +
+                        (r.endDate?.let { "до $it" } ?: "бессрочно") + " · ${formatRub(interest)}/мес",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -237,7 +237,6 @@ fun EntryCard(r: Entry, interest: Long, onDelete: () -> Unit, onEdit: () -> Unit
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Изменить", maxLines = 1) }
-                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Удалить", maxLines = 1) }
             }
         }
     }
@@ -281,7 +280,8 @@ fun AddEntryForm(
     validate: (Entry) -> List<String>,
     existing: Entry? = null,
     onSubmit: (Entry) -> Unit,
-    onCancel: (() -> Unit)? = null
+    onCancel: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     var kindName by remember(existing) { mutableStateOf(existing?.kind?.name ?: "INCOME") }
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
@@ -321,7 +321,7 @@ fun AddEntryForm(
         }
 
         if (hasPercent) {
-            OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Годовые %") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("%") }, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = accrualName == "MONTHLY", onClick = { accrualName = "MONTHLY" }, label = { Text("Помесячно", maxLines = 1) })
                 FilterChip(selected = accrualName == "DAILY", onClick = { accrualName = "DAILY" }, label = { Text("Ежедневно", maxLines = 1) })
@@ -389,6 +389,11 @@ fun AddEntryForm(
                 }
             }, modifier = Modifier.weight(1f)) { Text(if (existing != null) "Сохранить" else "Добавить") }
             if (onCancel != null) { TextButton(onClick = onCancel) { Text("Отмена") } }
+        }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                Text("Удалить строку", color = MaterialTheme.colorScheme.error, maxLines = 1)
+            }
         }
     }
 }

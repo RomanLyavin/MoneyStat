@@ -68,7 +68,7 @@ private fun render() {
         html.append("<td class='num expense'>${formatRub(m.expenseCents)}</td>")
         html.append("<td class='num $cls'>${formatRub(m.netCents)}</td></tr>")
     }
-    html.append("</tbody></table></div></div>")
+    html.append("</tbody></table></div><div class='muted' style='margin-top:8px'>Прогноз на ${next.year}-${pad(next.month)}: ${formatRub(forecast)}</div></div>")
 
     // (2) Добавить строку (свёрнуто) + редактирование
     html.append("<div class='card'>")
@@ -76,48 +76,44 @@ private fun render() {
     if (addExpanded) html.append(formHtml(editing))
     html.append("</div>")
 
-    // (3) Итого
-    html.append("<div class='card'><h2>Итого</h2><div class='totals'>")
-    html.append(box("Доходы (без вкладов)", formatRub(t.incomeBaseCents), "income"))
-    html.append(box("Расходы (без кредитов)", formatRub(t.expenseBaseCents), "expense"))
-    html.append(box("Итого по сумме", formatRub(t.baseTotalCents), null))
-    html.append(box("+ проценты доходов (мес.)", formatRub(t.incomeInterestCents), "income"))
-    html.append(box("− проценты расходов (мес.)", formatRub(t.expenseInterestCents), "expense"))
-    html.append(box("Итого с процентами", formatRub(t.totalCents), null))
-    html.append("</div><div class='totals'>")
-    html.append(box("Прогноз за месяц ${next.year}-${pad(next.month)}", formatRub(forecast), if (forecast >= 0) "income" else "expense"))
+    // (3) Итого за текущий месяц
+    html.append("<div class='card'><h2>Итого за ${ref.year}-${pad(ref.month)}</h2><div class='totals'>")
+    html.append(box("Сумма вначале", formatRub(t.startBalanceCents), null))
+    html.append(box("Доходы", formatRub(t.monthIncomeCents), "income"))
+    html.append(box("Расходы", formatRub(t.monthExpenseCents), "expense"))
+    html.append(box("Сумма в конце", formatRub(t.endBalanceCents), null))
     html.append("</div></div>")
 
     // (4) Таблица + экспорт/импорт
-    html.append("<div class='card'><h2>Таблица</h2><div class='toolbar'>")
-    html.append("<button type='button' class='secondary' id='exportJson'>Экспорт JSON</button><button type='button' class='secondary' id='exportCsv'>Экспорт CSV</button>")
-    html.append("<button type='button' class='secondary' id='importJson'>Импорт JSON</button><button type='button' class='secondary' id='importCsv'>Импорт CSV</button>")
-    html.append("<input id='fileInput' type='file' style='display:none' accept='.json,.csv,application/json,text/csv'>")
-    html.append("</div>")
+    html.append("<div class='card'><h2>Таблица</h2>")
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
-        html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Периодичность</th><th>Дата</th><th>Проценты</th><th class='num'>Годовых %</th><th>Начисление</th><th>Окончание</th><th class='num'>Проценты/мес</th><th></th></tr></thead><tbody>")
+        html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
         for (r in rows) {
-            val interest = interestCentsInMonth(r, ref, ref)
+            val interest = monthlyInterestCents(r, ref, ref)
             val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
             val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
             val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
             val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
-            val accrual = when (r.accrualMode) { AccrualMode.MONTHLY -> "помесячно"; AccrualMode.DAILY -> "ежедневно"; AccrualMode.AT_END -> "в конце срока" }
             val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
             val modeCol = if (r.amountMode == AmountMode.ACTUAL) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
             html.append("<tr>")
             html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(r.amountCents)}</td><td class='nowrap'>$period</td>")
             html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
             html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
-            html.append("<td class='nowrap'>${if (r.hasPercent) accrual else "<span class='muted'>—</span>"}</td><td class='nowrap'>$endCol</td>")
+            html.append("<td class='nowrap'>$endCol</td>")
             html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
-            html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button> <button type='button' class='danger' data-del='${escapeHtml(r.id)}'>Удалить</button></td>")
+            html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
             html.append("</tr>")
         }
         html.append("</tbody></table></div>")
     }
+    html.append("<div class='toolbar' style='margin-top:12px;margin-bottom:0'>")
+    html.append("<button type='button' class='secondary' id='exportJson'>Экспорт JSON</button><button type='button' class='secondary' id='exportCsv'>Экспорт CSV</button>")
+    html.append("<button type='button' class='secondary' id='importJson'>Импорт JSON</button><button type='button' class='secondary' id='importCsv'>Импорт CSV</button>")
+    html.append("<input id='fileInput' type='file' style='display:none' accept='.json,.csv,application/json,text/csv'>")
+    html.append("</div>")
     html.append("</div>")
 
     // (5) О программе / Поддержать / баг / обновления
@@ -142,10 +138,10 @@ private fun formHtml(editing: Entry?): String {
   <label>Тип<select name='kind'><option value='INCOME' ${sel(kindIncome)}>Доход</option><option value='EXPENSE' ${sel(!kindIncome)}>Расход</option></select></label>
   <label>Название<input name='name' required placeholder='Например, зарплата' value='${escapeHtml(editing?.name ?: "")}'></label>
   <label>Сумма, ₽<input name='amount' required inputmode='decimal' placeholder='0,00' value='${escapeHtml(editing?.amountCents?.let { centsToRubString(it) } ?: "")}'></label>
-  <label>Периодичность<select name='periodicity'><option value='MONTHLY' ${sel(perMonthly)}>Ежемесячно</option><option value='ONE_TIME' ${sel(!perMonthly)}>Разово</option></select></label>
+  <label>Период.<select name='periodicity'><option value='MONTHLY' ${sel(perMonthly)}>Ежемесячно</option><option value='ONE_TIME' ${sel(!perMonthly)}>Разово</option></select></label>
   <label>Дата начала / дата<input name='startDate' type='date' value='${editing?.startDate?.toString() ?: ""}'></label>
   <label class='inline' style='grid-column:1/-1'><input type='checkbox' name='hasPercent' id='hasPercent' ${if (hasPercent) "checked" else ""}> Проценты (вклад / кредит)</label>
-  <label>Годовые %<input name='rate' inputmode='decimal' placeholder='0' value='${escapeHtml(editing?.annualRatePercent?.let { num(it) } ?: "")}'></label>
+  <label>%<input name='rate' inputmode='decimal' placeholder='0' value='${escapeHtml(editing?.annualRatePercent?.let { num(it) } ?: "")}'></label>
   <label>Начисление<select name='accrual'>
       <option value='MONTHLY' ${sel(accrual == AccrualMode.MONTHLY)}>Помесячно</option>
       <option value='DAILY' ${sel(accrual == AccrualMode.DAILY)}>Ежедневно</option>
@@ -159,7 +155,7 @@ private fun formHtml(editing: Entry?): String {
   </div>
   <div class='row muted' style='flex-direction:column;align-items:stretch'>${if (actualsHtml.isBlank()) "Фактов пока нет (для месяцев без факта используется план)." else actualsHtml}</div>
   <div class='row'><button type='submit'>${if (editing != null) "Сохранить" else "Добавить"}</button>
-      ${if (editing != null) "<button type='button' class='secondary' id='cancelEdit'>Отмена</button>" else ""}</div>
+      ${if (editing != null) "<button type='button' class='secondary' id='cancelEdit'>Отмена</button><button type='button' class='danger' id='deleteEntry'>Удалить</button>" else ""}</div>
   <div class='err' id='formErr'></div>
 </form>
 """.trimIndent()
@@ -196,12 +192,12 @@ private fun wireUp(app: HTMLElement) {
     }
     app.querySelector("#cancelEdit")?.addEventListener("click", { editingId = null; render() })
 
-    val delButtons = app.querySelectorAll("[data-del]")
-    for (i in 0 until delButtons.length) {
-        val b = delButtons.item(i) as? HTMLElement ?: continue
-        val id = b.getAttribute("data-del") ?: continue
-        b.addEventListener("click", { rows.removeAll { it.id == id }; if (editingId == id) editingId = null; save(); render() })
-    }
+    app.querySelector("#deleteEntry")?.addEventListener("click", {
+        val id = editingId ?: return@addEventListener
+        rows.removeAll { it.id == id }
+        editingId = null; addExpanded = false
+        save(); render()
+    })
 
     val form = app.querySelector("#addForm") as? HTMLFormElement
     form?.let { f ->
@@ -325,7 +321,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.2.0"
+const val WEB_VERSION = "1.3.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"

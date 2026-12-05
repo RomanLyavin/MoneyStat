@@ -52,7 +52,7 @@ class MoneyStatViewModel : ViewModel() {
     fun schedule(months: Int): List<MonthFlow> =
         monthlySchedule(_rows.value, _reference.value, _reference.value.plusMonths(months - 1), _reference.value)
 
-    fun interestFor(row: Entry): Long = accruedInterestCents(row, _reference.value)
+    fun interestFor(row: Entry): Long = monthlyInterestCents(row, _reference.value, _reference.value)
 
     fun validateRow(row: Entry): List<String> = validate(row)
 
