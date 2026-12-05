@@ -357,6 +357,62 @@ class MoneyStatTest {
         assertEquals(98_886_096, t.endBalanceCents)       // 988 860,96 ₽
     }
 
+    /** Месяц закрытия вклада должен учитываться: 1 400 000 ₽ @14% до 16.12 -> 15 дней декабря. */
+    @Test
+    fun closingMonth_countsPartialInterest() {
+        val dep = percent("d", Kind.INCOME, "Вера Фин. Вклад1", 140_000_000, 14.0, AccrualMode.AT_END, SimpleDate(2026, 9, 16), SimpleDate(2026, 12, 16), periodicity = Periodicity.MONTHLY)
+        // 15 дней: 140000000*0,14*15/365 = 805 479,45 -> 805 479 коп. = 8 054,79 ₽
+        assertEquals(805_479, monthlyInterestCents(dep, YearMonth(2026, 12), ref))
+        assertTrue(monthlyInterestCents(dep, YearMonth(2026, 12), ref) > 0L)
+        // AT_END выплачивает всё в декабре, и эта сумма положительна
+        assertTrue(interestCentsInMonth(dep, YearMonth(2026, 12), ref) > 0L)
+        assertEquals(accruedInterestCents(dep, ref), interestCentsInMonth(dep, YearMonth(2026, 12), ref))
+    }
+
+    /** «%/мес» не зависит от режима: вне месяцев открытия/закрытия это годовая/12 даже для DAILY. */
+    @Test
+    fun percentPerMonth_ignoresAccrualModeForFullMonth() {
+        val daily = percent("d", Kind.INCOME, "Ежедневный", 100_000_000, 13.0, AccrualMode.DAILY, SimpleDate(2026, 9, 1), SimpleDate(2027, 1, 1), periodicity = Periodicity.MONTHLY)
+        // декабрь не месяц открытия/закрытия -> 100000000*0,13/12 = 1 083 333,33 -> 1 083 333
+        assertEquals(1_083_333, monthlyInterestCents(daily, YearMonth(2026, 12), ref))
+    }
+
+    @Test
+    fun defaultSort_incomeAlphabeticalThenExpense() {
+        val rows = listOf(
+            expense(name = "Я", id = "e2"),
+            income(name = "Б", id = "i2"),
+            income(name = "А", id = "i1"),
+            expense(name = "А", id = "e1")
+        )
+        val sorted = sortedEntries(rows)
+        assertEquals(listOf("А", "Б", "А", "Я"), sorted.map { it.name })
+        assertEquals(listOf(Kind.INCOME, Kind.INCOME, Kind.EXPENSE, Kind.EXPENSE), sorted.map { it.kind })
+    }
+
+    @Test
+    fun moveEntry_changesOrderAndIsBounded() {
+        val rows = listOf(
+            income(name = "А", id = "a"),
+            income(name = "Б", id = "b"),
+            income(name = "В", id = "c")
+        )
+        val moved = moveEntry(rows, "c", -1)
+        assertEquals(listOf("А", "В", "Б"), sortedEntries(moved).map { it.name })
+        val moved2 = moveEntry(moved, "c", -1)
+        assertEquals(listOf("В", "А", "Б"), sortedEntries(moved2).map { it.name })
+        // на границе порядок не меняется
+        assertEquals(sortedEntries(moved2), sortedEntries(moveEntry(moved2, "c", -1)))
+    }
+
+    @Test
+    fun order_roundTripJsonAndCsv() {
+        val row = income(id = "a", name = "Строка").copy(order = 7)
+        assertEquals(7, entriesFromJson(entriesToJson(listOf(row)))[0].order)
+        val csv = entriesToCsv(listOf(row))
+        assertEquals(7, entriesFromCsv(csv) { "gen" }[0].order)
+    }
+
     @Test
     fun balanceAtStart_accumulatesPastMonths() {
         val rows = listOf(

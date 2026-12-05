@@ -195,6 +195,7 @@ fun entryToJson(r: Entry): String {
         sb.append('"').append(Json.escape(k)).append("\":").append(v)
     }
     sb.append('}')
+    sb.append(",\"order\":").append(r.order)
     sb.append('}')
     return sb.toString()
 }
@@ -229,7 +230,8 @@ fun entriesFromJson(text: String): List<Entry> {
                 amountMode = parseEnum<AmountMode>(m["amountMode"]?.strOrNull()) ?: AmountMode.PLANNED,
                 actuals = m["actuals"]?.obj()?.entries
                     ?.mapNotNull { (k, v) -> v.longOrNull()?.let { k to it } }
-                    ?.toMap() ?: emptyMap()
+                    ?.toMap() ?: emptyMap(),
+                order = m["order"]?.longOrNull()?.toInt() ?: 0
             )
         )
     }
@@ -245,7 +247,7 @@ private inline fun <reified T : Enum<T>> parseEnum(name: String?): T? =
 
 val CSV_HEADER = listOf(
     "id", "kind", "name", "amountRub", "periodicity", "startDate",
-    "hasPercent", "annualRatePercent", "accrualMode", "endDate", "amountMode", "actuals"
+    "hasPercent", "annualRatePercent", "accrualMode", "endDate", "amountMode", "actuals", "order"
 )
 
 /** Факты для CSV: "2026-12=120000;2027-01=100000". */
@@ -271,7 +273,7 @@ fun entriesToCsv(rows: List<Entry>): String {
         val cols = listOf(
             r.id, r.kind.name, r.name, centsToRubString(r.amountCents), r.periodicity.name,
             r.startDate?.toString() ?: "", r.hasPercent.toString(), r.annualRatePercent.toString(),
-            r.accrualMode.name, r.endDate?.toString() ?: "", r.amountMode.name, actualsToCsv(r.actuals)
+            r.accrualMode.name, r.endDate?.toString() ?: "", r.amountMode.name, actualsToCsv(r.actuals), r.order.toString()
         )
         sb.append(cols.joinToString(",") { csvEscape(it) }).append('\n')
     }
@@ -311,7 +313,8 @@ fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
                 accrualMode = parseEnum<AccrualMode>(col(8)) ?: AccrualMode.MONTHLY,
                 endDate = endDate,
                 amountMode = parseEnum<AmountMode>(col(10)) ?: AmountMode.PLANNED,
-                actuals = actualsFromCsv(col(11))
+                actuals = actualsFromCsv(col(11)),
+                order = col(12).toIntOrNull() ?: 0
             )
         )
         idx++

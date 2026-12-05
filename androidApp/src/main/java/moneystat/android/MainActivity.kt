@@ -140,8 +140,13 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    rows.forEach { r ->
-                        EntryCard(r = r, interest = vm.interestFor(r), onEdit = { editing = r; addExpanded = true })
+                    sortedEntries(rows).forEach { r ->
+                        EntryCard(
+                            r = r, interest = vm.interestFor(r),
+                            onEdit = { editing = r; addExpanded = true },
+                            onUp = { vm.move(r.id, -1) },
+                            onDown = { vm.move(r.id, 1) }
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -211,7 +216,7 @@ fun MoneyLine(label: String, value: String) {
 }
 
 @Composable
-fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit) {
+fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit, onUp: () -> Unit, onDown: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -236,6 +241,8 @@ fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit) {
                 Text("фактически · ${r.actuals.size} мес.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onUp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("▲", maxLines = 1) }
+                TextButton(onClick = onDown, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("▼", maxLines = 1) }
                 TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Изменить", maxLines = 1) }
             }
         }

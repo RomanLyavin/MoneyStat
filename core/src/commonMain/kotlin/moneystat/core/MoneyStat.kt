@@ -2,6 +2,30 @@ package moneystat.core
 
 import kotlin.math.round
 
+/** Порядок по умолчанию: ручной `order`, затем доходы раньше расходов, затем по алфавиту. */
+val ENTRY_ORDER: Comparator<Entry> =
+    compareBy<Entry>({ it.order }, { it.kind.ordinal }, { it.name.lowercase() }, { it.id })
+
+/** Строки в порядке отображения. */
+fun sortedEntries(rows: List<Entry>): List<Entry> = rows.sortedWith(ENTRY_ORDER)
+
+/**
+ * Переместить строку [id] на [delta] (−1 = вверх, +1 = вниз) в порядке отображения.
+ * При первом перемещении явный `order` проставляется всем строкам.
+ */
+fun moveEntry(rows: List<Entry>, id: String, delta: Int): List<Entry> {
+    val sorted = sortedEntries(rows)
+    val index = sorted.indexOfFirst { it.id == id }
+    if (index < 0) return rows
+    val target = index + delta
+    if (target !in sorted.indices) return rows
+    val materialized = sorted.mapIndexed { i, e -> e.copy(order = i) }.toMutableList()
+    val tmp = materialized[index]
+    materialized[index] = materialized[target]
+    materialized[target] = tmp
+    return materialized.mapIndexed { i, e -> e.copy(order = i) }
+}
+
 /** Тип строки. */
 enum class Kind {
     INCOME,
@@ -158,7 +182,9 @@ data class Entry(
     /** Режим суммы: планово (по умолчанию) или фактически. */
     val amountMode: AmountMode = AmountMode.PLANNED,
     /** Фактические суммы по месяцам: "YYYY-MM" -> копейки. Применяются при [AmountMode.ACTUAL]. */
-    val actuals: Map<String, Long> = emptyMap()
+    val actuals: Map<String, Long> = emptyMap(),
+    /** Ручной порядок в таблице (0 = по умолчанию: доходы по алфавиту, затем расходы). */
+    val order: Int = 0
 ) {
     val isDeposit: Boolean get() = kind == Kind.INCOME && hasPercent
     val isLoanPercent: Boolean get() = kind == Kind.EXPENSE && hasPercent
@@ -310,7 +336,7 @@ fun contributionCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Lo
         // Тело вклада/кредита добавляется ОДИН раз в месяц начала, независимо от периодичности.
         // Иначе при «ежемесячно» база удваивалась и проценты считались с 2 000 000 вместо 1 000 000.
         val end = endMonth(row)
-        if (end != null && m >= end) return 0L
+        if (end != null && m > end) return 0L
         return if (m == start) effectiveAmountCents(row, m) else 0L
     }
     val amount = effectiveAmountCents(row, m)
@@ -338,21 +364,29 @@ fun principalCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long 
 // ---------------------------------------------------------------------------
 
 /**
- * Дни начисления в первом (неполном) месяце, если дата начала не первое число.
- * Конвенция: день вклада не считается (26.11 -> 30−26 = 4 дня). null = месяц полный.
+ * Дни начисления в месяце [m] с учётом неполного первого/последнего месяца. null = полный месяц.
+ * Интервал полуоткрытый [дата открытия, дата закрытия): день открытия не считается (26.11 -> 4),
+ * день закрытия тоже (26.12 -> 25); закрытие 1-го числа -> 0; последний день месяца -> полный месяц.
  */
-private fun partialDaysInStartMonth(row: Entry, m: YearMonth): Int? {
-    val sd = row.startDate ?: return null
-    if (sd.yearMonth != m) return null
-    if (sd.day <= 1) return null
-    val days = m.daysInMonth() - sd.day
-    return if (days > 0) days else null
+private fun partialDaysInMonth(row: Entry, m: YearMonth): Int? {
+    val sd = row.startDate
+    val ed = row.endDate
+    val isStart = sd?.yearMonth == m
+    val isEnd = ed?.yearMonth == m
+    if (!isStart && !isEnd) return null
+    return when {
+        // isStart/isEnd гарантируют, что даты не null
+        isStart && isEnd -> (ed!!.day - sd!!.day).coerceAtLeast(0)
+        isStart -> if (sd!!.day <= 1) null else (m.daysInMonth() - sd.day).coerceAtLeast(0)
+        isEnd -> if (ed!!.day >= m.daysInMonth()) null else (ed.day - 1).coerceAtLeast(0)
+        else -> null
+    }
 }
 
-/** Проценты за месяц с учётом неполного первого месяца (дневная пропорция 14,7%*4/365). */
+/** Проценты за месяц с учётом неполных месяцев (дневная пропорция). */
 private fun baseInterestCents(row: Entry, m: YearMonth, principal: Long): Long {
     val rate = row.annualRatePercent / 100.0
-    val partial = partialDaysInStartMonth(row, m)
+    val partial = partialDaysInMonth(row, m)
     return when {
         partial != null -> roundCents(principal * rate * partial.toDouble() / 365.0)
         row.accrualMode == AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
@@ -366,6 +400,7 @@ fun interestCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
     val start = percentStartMonth(row, reference)
     if (m < start) return 0L
     val end = endMonth(row)
+    if (end != null && m > end) return 0L          // месяц закрытия ВКЛЮЧЁН
     val principal = principalCentsInMonth(row, m, reference)
 
     if (end == null) return baseInterestCents(row, m, principal)   // бессрочный
@@ -373,34 +408,36 @@ fun interestCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
         if (m != end) return 0L
         return accruedSimpleInterest(row, start, end, reference)
     }
-    if (m >= end) return 0L
     return baseInterestCents(row, m, principal)
 }
 
 /**
- * Проценты, НАЧИСЛЕННЫЕ в месяце [m] (в пересчёте на месяц), независимо от того, когда выплачиваются.
- * Для `AT_END` это ежемесячное начисление (а не выплата в конце) — для колонки «%/мес» и итогов.
+ * «%/мес»: расчётная сумма, как если бы проценты начислялись помесячно, независимо от режима
+ * (разово/ежедневно/помесячно). В месяце открытия или закрытия — по дням:
+ * `годовая ставка × дни действия в месяце / дней в году`.
  */
 fun monthlyInterestCents(row: Entry, m: YearMonth, reference: YearMonth): Long {
     if (!row.hasPercent || row.amountCents <= 0L || row.annualRatePercent <= 0.0) return 0L
     val start = percentStartMonth(row, reference)
     if (m < start) return 0L
     val end = endMonth(row)
-    if (end != null && m >= end) return 0L
+    if (end != null && m > end) return 0L
     val principal = principalCentsInMonth(row, m, reference)
-    val forCalc = if (row.accrualMode == AccrualMode.AT_END) row.copy(accrualMode = AccrualMode.MONTHLY) else row
-    return baseInterestCents(forCalc, m, principal)
+    val rate = row.annualRatePercent / 100.0
+    val partial = partialDaysInMonth(row, m)
+    return if (partial != null) roundCents(principal * rate * partial.toDouble() / 365.0)
+    else roundCents(principal * rate / 12.0)
 }
 
-/** Простые проценты за `[start, end)` с помесячным/ежедневным начислением, одним платежом. */
+/** Проценты за весь срок `[start..end]` (включая неполный месяц закрытия), одним платежом. */
 private fun accruedSimpleInterest(row: Entry, start: YearMonth, end: YearMonth, reference: YearMonth): Long {
     val rate = row.annualRatePercent / 100.0
     var total = 0.0
     var cur = start
     var guard = 0
-    while (cur < end && guard < 100000) {
+    while (cur <= end && guard < 100000) {
         val principal = principalCentsInMonth(row, cur, reference)
-        val partial = partialDaysInStartMonth(row, cur)
+        val partial = partialDaysInMonth(row, cur)
         total += when {
             partial != null -> principal * rate * partial.toDouble() / 365.0
             row.accrualMode == AccrualMode.DAILY -> principal * rate * cur.daysInMonth().toDouble() / 365.0
@@ -596,11 +633,14 @@ fun validate(row: Entry): List<String> {
         if (row.endDate != null && row.startDate != null && row.endDate < row.startDate) {
             errors.add("endDate: дата окончания не может быть раньше даты начала")
         }
-        // бессрочный допустим (endDate == null); проверки только если задана
-        if (row.endDate != null) {
-            val startM = row.startDate?.yearMonth
+        // бессрочный допустим (endDate == null); тот же месяц допустим, если дата закрытия позже даты открытия
+        if (row.endDate != null && row.startDate != null) {
+            val startM = row.startDate.yearMonth
             val endM = row.endDate.yearMonth
-            if (startM != null && monthsBetween(startM, endM) < 1) errors.add("endDate: срок должен быть не короче 1 месяца")
+            if (endM < startM) errors.add("endDate: дата окончания не может быть раньше даты начала")
+            if (endM == startM && row.endDate.day <= row.startDate.day) {
+                errors.add("endDate: дата окончания должна быть позже даты начала")
+            }
         }
     }
     return errors

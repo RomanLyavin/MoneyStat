@@ -62,6 +62,11 @@ class MoneyStatViewModel : ViewModel() {
         persist()
     }
 
+    fun move(id: String, delta: Int) {
+        _rows.value = moveEntry(_rows.value, id, delta)
+        persist()
+    }
+
     fun update(row: Entry) {
         _rows.value = _rows.value.map { if (it.id == row.id) row else it }
         persist()

@@ -90,7 +90,7 @@ private fun render() {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
         html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
-        for (r in rows) {
+        for (r in sortedEntries(rows)) {
             val interest = monthlyInterestCents(r, ref, ref)
             val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
             val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
@@ -104,7 +104,7 @@ private fun render() {
             html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
             html.append("<td class='nowrap'>$endCol</td>")
             html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
-            html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
+            html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-up='${escapeHtml(r.id)}'>▲</button> <button type='button' class='secondary' data-down='${escapeHtml(r.id)}'>▼</button> <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
             html.append("</tr>")
         }
         html.append("</tbody></table></div>")
@@ -191,6 +191,18 @@ private fun wireUp(app: HTMLElement) {
         b.addEventListener("click", { editingId = id; addExpanded = true; render() })
     }
     app.querySelector("#cancelEdit")?.addEventListener("click", { editingId = null; render() })
+
+    for (attr in listOf("data-up", "data-down")) {
+        val buttons = app.querySelectorAll("[$attr]")
+        for (i in 0 until buttons.length) {
+            val b = buttons.item(i) as? HTMLElement ?: continue
+            val id = b.getAttribute(attr) ?: continue
+            b.addEventListener("click", {
+                rows = moveEntry(rows, id, if (attr == "data-up") -1 else 1).toMutableList()
+                save(); render()
+            })
+        }
+    }
 
     app.querySelector("#deleteEntry")?.addEventListener("click", {
         val id = editingId ?: return@addEventListener
@@ -321,7 +333,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.4.0"
+const val WEB_VERSION = "1.5.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"
