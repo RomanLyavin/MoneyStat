@@ -78,7 +78,7 @@ private fun render() {
 
     // (3) Итого за текущий месяц
     html.append("<div class='card'><h2>Итого за ${ref.year}-${pad(ref.month)}</h2><div class='totals'>")
-    html.append(box("Сумма вначале", formatRub(t.startBalanceCents), null))
+    html.append(box("Сумма в начале", formatRub(t.startBalanceCents), null))
     html.append(box("Доходы", formatRub(t.monthIncomeCents), "income"))
     html.append(box("Расходы", formatRub(t.monthExpenseCents), "expense"))
     html.append(box("Сумма в конце", formatRub(t.endBalanceCents), null))
@@ -321,7 +321,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.3.0"
+const val WEB_VERSION = "1.4.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"

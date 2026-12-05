@@ -337,35 +337,44 @@ fun principalCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long 
 // Начисление процентов (годовая ставка, простые проценты)
 // ---------------------------------------------------------------------------
 
+/**
+ * Дни начисления в первом (неполном) месяце, если дата начала не первое число.
+ * Конвенция: день вклада не считается (26.11 -> 30−26 = 4 дня). null = месяц полный.
+ */
+private fun partialDaysInStartMonth(row: Entry, m: YearMonth): Int? {
+    val sd = row.startDate ?: return null
+    if (sd.yearMonth != m) return null
+    if (sd.day <= 1) return null
+    val days = m.daysInMonth() - sd.day
+    return if (days > 0) days else null
+}
+
+/** Проценты за месяц с учётом неполного первого месяца (дневная пропорция 14,7%*4/365). */
+private fun baseInterestCents(row: Entry, m: YearMonth, principal: Long): Long {
+    val rate = row.annualRatePercent / 100.0
+    val partial = partialDaysInStartMonth(row, m)
+    return when {
+        partial != null -> roundCents(principal * rate * partial.toDouble() / 365.0)
+        row.accrualMode == AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
+        else -> roundCents(principal * rate / 12.0)
+    }
+}
+
 /** Начисленные проценты за КОНКРЕТНЫЙ месяц [m] (копейки, положительное; знак применяется отдельно). */
 fun interestCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
     if (!row.hasPercent || row.amountCents <= 0L || row.annualRatePercent <= 0.0) return 0L
     val start = percentStartMonth(row, reference)
     if (m < start) return 0L
     val end = endMonth(row)
-    val rate = row.annualRatePercent / 100.0
     val principal = principalCentsInMonth(row, m, reference)
-    val indefinite = end == null
 
-    if (indefinite) {
-        // бессрочный: начисляем каждый месяц; «в конце срока» невозможно → помесячно
-        return when (row.accrualMode) {
-            AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
-            AccrualMode.MONTHLY, AccrualMode.AT_END -> roundCents(principal * rate / 12.0)
-        }
-    }
-
-    // конечный срок
+    if (end == null) return baseInterestCents(row, m, principal)   // бессрочный
     if (row.accrualMode == AccrualMode.AT_END) {
         if (m != end) return 0L
         return accruedSimpleInterest(row, start, end, reference)
     }
     if (m >= end) return 0L
-    return when (row.accrualMode) {
-        AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
-        AccrualMode.MONTHLY -> roundCents(principal * rate / 12.0)
-        AccrualMode.AT_END -> 0L
-    }
+    return baseInterestCents(row, m, principal)
 }
 
 /**
@@ -379,11 +388,8 @@ fun monthlyInterestCents(row: Entry, m: YearMonth, reference: YearMonth): Long {
     val end = endMonth(row)
     if (end != null && m >= end) return 0L
     val principal = principalCentsInMonth(row, m, reference)
-    val rate = row.annualRatePercent / 100.0
-    return when (row.accrualMode) {
-        AccrualMode.DAILY -> roundCents(principal * rate * m.daysInMonth().toDouble() / 365.0)
-        AccrualMode.MONTHLY, AccrualMode.AT_END -> roundCents(principal * rate / 12.0)
-    }
+    val forCalc = if (row.accrualMode == AccrualMode.AT_END) row.copy(accrualMode = AccrualMode.MONTHLY) else row
+    return baseInterestCents(forCalc, m, principal)
 }
 
 /** Простые проценты за `[start, end)` с помесячным/ежедневным начислением, одним платежом. */
@@ -394,8 +400,10 @@ private fun accruedSimpleInterest(row: Entry, start: YearMonth, end: YearMonth, 
     var guard = 0
     while (cur < end && guard < 100000) {
         val principal = principalCentsInMonth(row, cur, reference)
-        total += when (row.accrualMode) {
-            AccrualMode.DAILY -> principal * rate * cur.daysInMonth().toDouble() / 365.0
+        val partial = partialDaysInStartMonth(row, cur)
+        total += when {
+            partial != null -> principal * rate * partial.toDouble() / 365.0
+            row.accrualMode == AccrualMode.DAILY -> principal * rate * cur.daysInMonth().toDouble() / 365.0
             else -> principal * rate / 12.0
         }
         cur = cur.plusMonths(1)
@@ -468,11 +476,42 @@ fun accrualMonthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): Mon
     return MonthFlow(m, income, expense)
 }
 
+/**
+ * Поток для БАЛАНСА: в отличие от [accrualMonthFlow], тело вклада/кредита ВХОДИТ в баланс
+ * (доход +, расход −), но не в «Доходы/Расходы». Проценты — начисленные за месяц.
+ */
+fun balanceMonthFlow(rows: List<Entry>, m: YearMonth, reference: YearMonth): MonthFlow {
+    var income = 0L
+    var expense = 0L
+    for (row in rows) {
+        val sign = row.kind.sign
+        val cap = contributionCentsInMonth(row, m, reference)   // для %-строки — тело один раз
+        if (cap != 0L) { if (sign > 0) income += cap else expense += cap }
+        val interest = monthlyInterestCents(row, m, reference)
+        if (interest != 0L) { if (sign > 0) income += interest else expense += interest }
+    }
+    return MonthFlow(m, income, expense)
+}
+
+/** Тело процентных строк, начавшихся ровно в месяце [m] (со знаком: доход +, расход −). */
+fun percentPrincipalInMonth(rows: List<Entry>, m: YearMonth, reference: YearMonth): Long {
+    var sum = 0L
+    for (row in rows) {
+        if (!row.hasPercent) continue
+        val cap = contributionCentsInMonth(row, m, reference)
+        if (cap != 0L) sum += row.kind.sign * cap
+    }
+    return sum
+}
+
 /** Самый ранний месяц, в котором есть данные (для накопительного баланса). */
 fun firstMonth(rows: List<Entry>, reference: YearMonth): YearMonth? =
     rows.minOfOrNull { startMonthOf(it, reference) }
 
-/** Баланс (доходы−расходы) на начало месяца [reference]: сумма потоков за все месяцы до него. */
+/**
+ * Сумма на начало месяца [reference]: накопленный баланс за все месяцы до него.
+ * Включает тело вкладов/кредитов и начисленные проценты (напр. 1000000 + 1610,96 за 4 дня ноября).
+ */
 fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
     val first = firstMonth(rows, reference) ?: return 0L
     if (first >= reference) return 0L
@@ -480,7 +519,7 @@ fun balanceAtStartCents(rows: List<Entry>, reference: YearMonth): Long {
     var cur = first
     var guard = 0
     while (cur < reference && guard < 100000) {
-        sum += accrualMonthFlow(rows, cur, reference).netCents
+        sum += balanceMonthFlow(rows, cur, reference).netCents
         cur = cur.plusMonths(1)
         guard++
     }
@@ -535,7 +574,8 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
         startBalanceCents = start,
         monthIncomeCents = flow.incomeCents,
         monthExpenseCents = flow.expenseCents,
-        endBalanceCents = start + flow.netCents
+        // тело, начавшееся в этом месяце, добавляется к балансу, но не в доходы/расходы
+        endBalanceCents = start + flow.netCents + percentPrincipalInMonth(rows, reference, reference)
     )
 }
 

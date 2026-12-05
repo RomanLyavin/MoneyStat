@@ -335,6 +335,28 @@ class MoneyStatTest {
         assertTrue(t.monthIncomeCents < 100_000_000L)
     }
 
+    /**
+     * Сценарий пользователя: вклад 1 000 000 ₽ @14,7% помесячно с 26.11.2026; расходы 10 000 и 15 000
+     * ежемесячно с 01.12.2026. За 2026-12:
+     * в начале = 1 000 000 + 1 610,96 (4 дня ноября: 1000000*0,147*4/365); доходы = 12 250; расходы = 25 000;
+     * в конце = 1 001 610,96 + 12 250 − 25 000 = 988 860,96.
+     */
+    @Test
+    fun userScenario_novDeposit_decExpenses() {
+        val rows = listOf(
+            percent("d", Kind.INCOME, "Вклад", 100_000_000, 14.7, AccrualMode.MONTHLY, SimpleDate(2026, 11, 26), null, periodicity = Periodicity.MONTHLY),
+            expense(id = "e1", name = "Расход 1", amountCents = 1_000_000, startDate = SimpleDate(2026, 12, 1)),
+            expense(id = "e2", name = "Расход 2", amountCents = 1_500_000, startDate = SimpleDate(2026, 12, 1))
+        )
+        // 4 дня ноября
+        assertEquals(161_096, interestCentsInMonth(rows[0], YearMonth(2026, 11), YearMonth(2026, 12)))
+        val t = totals(rows, YearMonth(2026, 12))
+        assertEquals(100_161_096, t.startBalanceCents)   // 1 001 610,96 ₽
+        assertEquals(1_225_000, t.monthIncomeCents)       // 12 250 ₽
+        assertEquals(2_500_000, t.monthExpenseCents)      // 25 000 ₽
+        assertEquals(98_886_096, t.endBalanceCents)       // 988 860,96 ₽
+    }
+
     @Test
     fun balanceAtStart_accumulatesPastMonths() {
         val rows = listOf(

@@ -122,7 +122,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
             Column(Modifier.padding(16.dp)) {
                 Text("Итого за ${reference.year}-${pad2(reference.month)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                MoneyLine("Сумма вначале", formatRub(totals.startBalanceCents))
+                MoneyLine("Сумма в начале", formatRub(totals.startBalanceCents))
                 MoneyLine("Доходы", formatRub(totals.monthIncomeCents))
                 MoneyLine("Расходы", formatRub(totals.monthExpenseCents))
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
