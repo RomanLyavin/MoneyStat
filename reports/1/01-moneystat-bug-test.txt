@@ -1,0 +1,1 @@
+﻿MoneyStat 1.8.0 test bug report (worker live check)
