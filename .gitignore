@@ -19,3 +19,7 @@ secrets/
 dist/
 kotlin-js-store/
 screenshots/
+worker/bug-report/.bug-report-secrets.env
+worker/bug-report/key.pkcs8.pem
+worker/bug-report/.bug-report-endpoint.txt
+*.pem
