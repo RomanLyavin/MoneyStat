@@ -100,12 +100,27 @@ if (-not $AppId) {
 if ($AppId -notmatch '^\d+$') { throw "App ID must be numeric, got '$AppId'." }
 
 # --- private key ---
+function Get-DownloadsFolder {
+    # реальная папка загрузок может быть не %USERPROFILE%\Downloads
+    $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -ErrorAction SilentlyContinue
+    $dl = $reg.'{374DE290-123F-4565-9164-39C4925E467B}'
+    if ($dl) {
+        $dl = [Environment]::ExpandEnvironmentVariables($dl)
+        if (Test-Path $dl) { return $dl }
+    }
+    $fallback = Join-Path $env:USERPROFILE 'Downloads'
+    if (Test-Path $fallback) { return $fallback }
+    return $null
+}
+
 if (-not $KeyPath) {
-    $downloads = Join-Path $env:USERPROFILE 'Downloads'
+    $downloads = Get-DownloadsFolder
+    if (-not $downloads) { throw 'Downloads folder not found; pass -KeyPath explicitly.' }
     $candidate = Get-ChildItem $downloads -Filter '*.pem' -File -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $candidate) { throw "No .pem key found in $downloads. Generate one on the GitHub App page." }
     $KeyPath = $candidate.FullName
+    Write-Host "Using key: $KeyPath"
 }
 if (-not (Test-Path $KeyPath)) { throw "Key not found: $KeyPath" }
 
