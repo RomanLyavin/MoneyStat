@@ -1,26 +1,31 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Prepares the MoneyStat bug-report worker: reads the GitHub App IDs with gh,
-  converts the private key to PKCS#8, writes gitignored secret files, optionally
-  pushes Cloudflare secrets + deploys, and injects the worker endpoint into the clients.
-  Secrets are NEVER printed.
+  Prepares the MoneyStat bug-report worker without printing any secret.
+  Uses a JWT signed by the GitHub App private key to read the App ID / Client ID /
+  Installation ID from GitHub, converts the key to PKCS#8, writes gitignored
+  secret files, optionally sets Cloudflare secrets + deploys, and injects the
+  worker endpoint into the Android and Web clients.
 .NOTES
-  One-time manual steps (browser):
-    1. https://github.com/settings/apps/new  -> Issues RW, Contents RW, webhook off
-    2. Install App on the repository, generate a private key (.pem downloads)
-    3. npx wrangler login  (Cloudflare account)
+  One-time manual steps:
+    1. Create the GitHub App (Issues RW, Contents RW, webhook off) at
+       https://github.com/settings/apps - only its numeric App ID is copied.
+    2. Install the App on the repository.
+    3. Generate a private key (.pem downloads).
+    4. npx wrangler login
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\worker\bug-report\setup-bug-report.ps1 `
-    -AppSlug 'moneystat-bug-reports' -SetCloudflareSecrets -InjectIntoClients
+    -AppId 123456 -SetCloudflareSecrets -InjectIntoClients
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\worker\bug-report\setup-bug-report.ps1 -SelfTest
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$AppSlug,
-    [string]$Repo = 'RomanLyavin/MoneyStat',
+    [string]$AppId,
     [string]$KeyPath,
     [switch]$SetCloudflareSecrets,
     [switch]$InjectIntoClients,
+    [switch]$SelfTest,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -28,27 +33,73 @@ $here = $PSScriptRoot
 $root = Split-Path -Parent (Split-Path -Parent $here)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
-if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh CLI not found in PATH.' }
-
-# 1. GitHub App (read-only)
-$appJson = gh api "apps/$AppSlug" 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $appJson) {
-    throw "GitHub App '$AppSlug' not found. Create it: https://github.com/settings/apps/new"
+# --- openssl ---
+$openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
+if (-not (Test-Path $openssl)) {
+    $cmd = Get-Command openssl -ErrorAction SilentlyContinue
+    if ($cmd) { $openssl = $cmd.Source } else { throw 'openssl not found (install Git for Windows).' }
 }
-$app = $appJson | ConvertFrom-Json
-$appId = [string]$app.id
-$clientId = [string]$app.client_id
-Write-Host "GitHub App: $AppSlug (App ID $appId)"
 
-# 2. Installation (read-only)
-$instJson = gh api user/installations 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $instJson) { throw 'Cannot read installations. Install the App: https://github.com/settings/installations' }
-$inst = ($instJson | ConvertFrom-Json).installations | Where-Object { $_.app_slug -eq $AppSlug } | Select-Object -First 1
-if (-not $inst) { throw "App '$AppSlug' is not installed. Install it: https://github.com/settings/installations" }
-$installationId = [string]$inst.id
-Write-Host "Installation ID: $installationId"
+function ConvertTo-Base64Url([byte[]]$bytes) {
+    return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
 
-# 3. Private key -> PKCS#8
+# openssl writes progress to stderr; PS 5.1 + ErrorActionPreference=Stop would throw on it.
+function Invoke-OpenSsl([string[]]$Arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return (& $openssl @Arguments 2>&1) } finally { $ErrorActionPreference = $previous }
+}
+
+function New-GitHubAppJwt([string]$id, [string]$keyFile) {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $header = '{"alg":"RS256","typ":"JWT"}'
+    $payload = "{`"iat`":$($now-60),`"exp`":$($now+540),`"iss`":`"$id`"}"
+    $head = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes($header))
+    $body = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes($payload))
+    $unsigned = "$head.$body"
+    $tmpIn = [IO.Path]::GetTempFileName()
+    $tmpSig = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($tmpIn, $unsigned, [Text.Encoding]::ASCII)
+        Invoke-OpenSsl @('dgst', '-sha256', '-sign', $keyFile, '-out', $tmpSig, $tmpIn) | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'openssl JWT signing failed' }
+        return "$unsigned." + (ConvertTo-Base64Url ([IO.File]::ReadAllBytes($tmpSig)))
+    } finally {
+        Remove-Item $tmpIn, $tmpSig -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# --- self-test: JWT signature must verify with the matching public key ---
+if ($SelfTest) {
+    $tmp = Join-Path $env:TEMP ("moneystat-jwt-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        Invoke-OpenSsl @('genrsa', '-out', "$tmp\k.pem", '2048') | Out-Null
+        Invoke-OpenSsl @('rsa', '-in', "$tmp\k.pem", '-pubout', '-out', "$tmp\pub.pem") | Out-Null
+        $jwt = New-GitHubAppJwt '12345' "$tmp\k.pem"
+        $parts = $jwt.Split('.')
+        $sig = $parts[2].Replace('-', '+').Replace('_', '/')
+        switch ($sig.Length % 4) { 2 { $sig += '==' } 3 { $sig += '=' } }
+        [IO.File]::WriteAllBytes("$tmp\sig.bin", [Convert]::FromBase64String($sig))
+        [IO.File]::WriteAllText("$tmp\input.txt", "$($parts[0]).$($parts[1])", [Text.Encoding]::ASCII)
+        $verify = Invoke-OpenSsl @('dgst', '-sha256', '-verify', "$tmp\pub.pem", '-signature', "$tmp\sig.bin", "$tmp\input.txt")
+        if ($LASTEXITCODE -ne 0) { throw 'JWT signature verification failed' }
+        Write-Host ($verify -join ' ')
+        Write-Host 'JWT self-test: OK'
+    } finally {
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return
+}
+
+# --- App ID (the only manual number) ---
+if (-not $AppId) {
+    $AppId = (Read-Host 'GitHub App ID (App settings page, field "App ID")').Trim()
+}
+if ($AppId -notmatch '^\d+$') { throw "App ID must be numeric, got '$AppId'." }
+
+# --- private key ---
 if (-not $KeyPath) {
     $downloads = Join-Path $env:USERPROFILE 'Downloads'
     $candidate = Get-ChildItem $downloads -Filter '*.pem' -File -ErrorAction SilentlyContinue |
@@ -58,14 +109,35 @@ if (-not $KeyPath) {
 }
 if (-not (Test-Path $KeyPath)) { throw "Key not found: $KeyPath" }
 
-$openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
-if (-not (Test-Path $openssl)) {
-    $cmd = Get-Command openssl -ErrorAction SilentlyContinue
-    if ($cmd) { $openssl = $cmd.Source } else { throw 'openssl not found (install Git for Windows).' }
+# --- JWT + GitHub App metadata (no secret is printed) ---
+$jwt = New-GitHubAppJwt $AppId $KeyPath
+$headers = @{
+    Authorization = "Bearer $jwt"
+    Accept        = 'application/vnd.github+json'
+    'User-Agent'  = 'MoneyStat-Setup'
 }
+try {
+    $app = Invoke-RestMethod -Uri 'https://api.github.com/app' -Headers $headers -Method Get
+} catch {
+    throw "GitHub rejected the App ID/private key: $($_.Exception.Message)"
+}
+$clientId = [string]$app.client_id
+Write-Host "GitHub App: $($app.slug) (App ID $AppId)"
+
+try {
+    $installations = @(Invoke-RestMethod -Uri 'https://api.github.com/app/installations' -Headers $headers -Method Get)
+} catch {
+    throw "Cannot read installations: $($_.Exception.Message)"
+}
+$inst = $installations | Where-Object { [string]$_.app_id -eq $AppId } | Select-Object -First 1
+if (-not $inst) { throw "App '$($app.slug)' is not installed. Install it: https://github.com/settings/installations" }
+$installationId = [string]$inst.id
+Write-Host "Installation ID: $installationId"
+
+# --- PKCS#8 conversion ---
 $pkcs8 = Join-Path $here 'key.pkcs8.pem'
 if (-not $DryRun) {
-    & $openssl pkcs8 -topk8 -nocrypt -in $KeyPath -out $pkcs8
+    Invoke-OpenSsl @('pkcs8', '-topk8', '-nocrypt', '-in', $KeyPath, '-out', $pkcs8) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'openssl pkcs8 conversion failed.' }
 }
 $keySource = if (Test-Path $pkcs8) { $pkcs8 } else { $KeyPath }
@@ -73,15 +145,15 @@ $keyOneLine = ([IO.File]::ReadAllText($keySource)) -replace "`r`n", "`n"
 $keyOneLine = $keyOneLine.Trim()
 $keyEscaped = $keyOneLine.Replace("`n", '\n')
 
-# 4. Local secret files (gitignored, not printed)
+# --- local secret files (gitignored, not printed) ---
 $devVars = @(
-    "GITHUB_APP_ID=$appId",
+    "GITHUB_APP_ID=$AppId",
     "GITHUB_CLIENT_ID=$clientId",
     "GITHUB_INSTALLATION_ID=$installationId",
     "GITHUB_PRIVATE_KEY=`"$keyEscaped`""
 ) -join "`n"
 $secretsEnv = @(
-    "GITHUB_APP_ID=$appId",
+    "GITHUB_APP_ID=$AppId",
     "GITHUB_CLIENT_ID=$clientId",
     "GITHUB_INSTALLATION_ID=$installationId",
     "GITHUB_PRIVATE_KEY_FILE=$pkcs8"
@@ -97,7 +169,7 @@ if ($DryRun) {
     Write-Host "Wrote: $pkcs8"
 }
 
-# 5. Cloudflare secrets + deploy
+# --- Cloudflare secrets + deploy ---
 $endpoint = ''
 if ($SetCloudflareSecrets) {
     if ($DryRun) {
@@ -106,7 +178,7 @@ if ($SetCloudflareSecrets) {
         Push-Location $here
         try {
             $pairs = @{
-                GITHUB_APP_ID          = $appId
+                GITHUB_APP_ID          = $AppId
                 GITHUB_CLIENT_ID       = $clientId
                 GITHUB_INSTALLATION_ID = $installationId
                 GITHUB_PRIVATE_KEY     = $keyOneLine
@@ -129,7 +201,7 @@ if ($SetCloudflareSecrets) {
     }
 }
 
-# 6. Inject endpoint into Android + Web
+# --- inject endpoint into Android + Web ---
 if ($InjectIntoClients) {
     if (-not $endpoint) {
         Write-Host 'Endpoint unknown (deploy was not run); nothing injected.'
