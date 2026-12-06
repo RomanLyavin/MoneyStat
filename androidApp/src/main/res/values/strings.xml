@@ -27,5 +27,5 @@
     <string name="bug_report_open_issue">открыть issue</string>
     <string name="bug_report_close">закрыть</string>
     <!-- empty until you deploy the Cloudflare Worker; see worker/bug-report -->
-    <string name="bug_report_endpoint"></string>
+    <string name="bug_report_endpoint">https://moneystat-bug-report.trackfix-bug-report.workers.dev</string>
 </resources>

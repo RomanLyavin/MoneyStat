@@ -20,8 +20,8 @@ android {
         applicationId = "moneystat.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.8.0"
     }
 
     signingConfigs {

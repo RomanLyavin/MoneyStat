@@ -334,12 +334,12 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.7.0"
+const val WEB_VERSION = "1.8.0"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"
 const val CONTACT_EMAIL = "lyrv@t-inform.ru"
-const val BUG_REPORT_ENDPOINT = ""
+const val BUG_REPORT_ENDPOINT = "https://moneystat-bug-report.trackfix-bug-report.workers.dev"
 
 private fun serviceCardHtml(): String {
     val sb = StringBuilder()

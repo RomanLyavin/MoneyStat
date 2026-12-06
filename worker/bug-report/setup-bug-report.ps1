@@ -199,11 +199,15 @@ if ($SetCloudflareSecrets) {
                 GITHUB_PRIVATE_KEY     = $keyOneLine
             }
             foreach ($name in @('GITHUB_APP_ID', 'GITHUB_CLIENT_ID', 'GITHUB_INSTALLATION_ID', 'GITHUB_PRIVATE_KEY')) {
-                $pairs[$name] | cmd /c "npx wrangler secret put $name"
+                $previous = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'   # wrangler warnings on stderr are not fatal
+                try { $pairs[$name] | cmd /c "npx wrangler secret put $name" } finally { $ErrorActionPreference = $previous }
                 if ($LASTEXITCODE -ne 0) { throw "wrangler secret put $name failed. Run: npx wrangler login" }
                 Write-Host "Cloudflare secret set: $name"
             }
-            $deployOutput = (cmd /c "npx wrangler deploy" 2>&1 | Out-String)
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'       # wrangler writes WARNING lines to stderr
+            try { $deployOutput = (cmd /c "npx wrangler deploy" 2>&1 | Out-String) } finally { $ErrorActionPreference = $previous }
             if ($LASTEXITCODE -ne 0) { throw "wrangler deploy failed: $($deployOutput.Trim())" }
             $ansi = [char]27
             $plain = $deployOutput -replace "$ansi\[[0-9;]*m", ''

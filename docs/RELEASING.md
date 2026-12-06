@@ -54,7 +54,7 @@ gh release create v1.0.0 dist/MoneyStat-1.0.0.apk dist/MoneyStat-1.0.0.apk.sha25
 
 Схема навыка `github-bug-report-worker` (копия проверенного `trackfix-bug-report`, **тесты 15/15** `node --test`), `worker/bug-report/`. **Клиент не содержит токен.** Секреты только в Cloudflare. Разрешённые вложения `.png .jpg .jpeg .webp .txt .log .json .gpx .fit`, ≤10 МБ, комментарий ≤20000, валидный email, ветка `bug-reports`, Git Data API. Кнопки `поделиться багом`. **Не хардкодить версию.**
 
-Деплой (**вам**, нужны Cloudflare + GitHub App; здесь не выполнено и **не проверено вживую**):
+**Статус: worker задеплоен** (`https://moneystat-bug-report.trackfix-bug-report.workers.dev`), endpoint вписан в Android и Web, отправка проверена созданием issue с вложением. Повторный деплой (если нужно):
 
 ```powershell
 # GitHub App (settings/apps/new): perms Issues=RW, Contents=RW; install на репо; PKCS#8 PEM.
@@ -69,7 +69,7 @@ npx wrangler deploy
 Затем вписать выданный `https://moneystat-bug-report.<subdomain>.workers.dev`:
 - Android `strings.xml` → `bug_report_endpoint`;
 - Web `Main.kt` → `BUG_REPORT_ENDPOINT`.
-(Сейчас пусто. Веб-fallback открывает заполненный GitHub issue. Android покажет ошибку, пока endpoint не задан.)
+(Уже вписано: `https://moneystat-bug-report.trackfix-bug-report.workers.dev`.)
 **Проверки:** `OPTIONS→204`, `POST без файлов→400`, отправка 1 файла→issue, вложения `reports/<N>/`, поля comment/email/client/version/mode/settings, ответ `{ok,issueNumber,issueUrl}`.
 
 ## О программе / Поддержать

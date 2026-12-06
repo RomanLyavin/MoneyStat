@@ -1,6 +1,7 @@
 name = "moneystat-bug-report"
 main = "index.js"
 compatibility_date = "2026-11-29"
+workers_dev = true
 
 # Public repository where issues and attached tracks are published.
 [vars]
