@@ -98,7 +98,7 @@ private fun render() {
             val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
             val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
             val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
-            val modeCol = if (r.amountMode == AmountMode.ACTUAL) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
+            val modeCol = if (r.actuals.isNotEmpty()) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
             html.append("<tr>")
             html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(r.amountCents)}</td><td class='nowrap'>$period</td>")
             html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
@@ -130,7 +130,6 @@ private fun formHtml(editing: Entry?): String {
     val perMonthly = (editing?.periodicity ?: Periodicity.MONTHLY) == Periodicity.MONTHLY
     val hasPercent = editing?.hasPercent ?: false
     val accrual = editing?.accrualMode ?: AccrualMode.MONTHLY
-    val mode = editing?.amountMode ?: AmountMode.PLANNED
     val actualsHtml = (editing?.actuals ?: emptyMap()).entries.sortedBy { it.key }.joinToString("") { (k, v) ->
         "<div class='row-between'><span class='muted'>$k: ${formatRub(v)}</span><button type='button' class='danger' data-actual-del='$k'>×</button></div>"
     }
@@ -148,13 +147,12 @@ private fun formHtml(editing: Entry?): String {
       <option value='DAILY' ${sel(accrual == AccrualMode.DAILY)}>Ежедневно</option>
       <option value='AT_END' ${sel(accrual == AccrualMode.AT_END)}>В конце срока</option></select></label>
   <label>Дата окончания<input name='endDate' type='date' value='${editing?.endDate?.toString() ?: ""}'><span class='muted'>пусто = бессрочно</span></label>
-  <label>Режим<select name='amountMode'><option value='PLANNED' ${sel(mode == AmountMode.PLANNED)}>Планово</option><option value='ACTUAL' ${sel(mode == AmountMode.ACTUAL)}>Фактически</option></select></label>
   <div class='row'>
     <label style='flex:1'>Месяц факта<input name='actualMonth' placeholder='2026-12' value='${currentMonth()}'></label>
     <label style='flex:1'>Факт, ₽<input name='actualAmount' inputmode='decimal' placeholder='0,00'></label>
     <button type='button' class='secondary' id='addActual'>Записать факт</button>
   </div>
-  <div class='row muted' style='flex-direction:column;align-items:stretch'>${if (actualsHtml.isBlank()) "Фактов пока нет (для месяцев без факта используется план)." else actualsHtml}</div>
+  <div class='row muted' style='flex-direction:column;align-items:stretch'>${if (actualsHtml.isBlank()) "Фактов пока нет (для месяцев без факта берётся план)." else actualsHtml}</div>
   <div class='row'><button type='submit'>${if (editing != null) "Сохранить" else "Добавить"}</button>
       ${if (editing != null) "<button type='button' class='secondary' id='cancelEdit'>Отмена</button><button type='button' class='danger' id='deleteEntry'>Удалить</button>" else ""}</div>
   <div class='err' id='formErr'></div>
@@ -297,7 +295,6 @@ private fun readForm(form: HTMLFormElement, editingId: String?): FormResult {
     val rate = field("rate").replace(',', '.').toDoubleOrNull() ?: 0.0
     val accrual = when (selVal("accrual")) { "DAILY" -> AccrualMode.DAILY; "AT_END" -> AccrualMode.AT_END; else -> AccrualMode.MONTHLY }
     val endDate = SimpleDate.parse(field("endDate"))
-    val amountMode = if (selVal("amountMode") == "ACTUAL") AmountMode.ACTUAL else AmountMode.PLANNED
     val existingActuals = editingId?.let { id -> rows.firstOrNull { it.id == id }?.actuals } ?: emptyMap()
 
     return FormResult.Ok(
@@ -305,7 +302,7 @@ private fun readForm(form: HTMLFormElement, editingId: String?): FormResult {
             id = editingId ?: genId(), kind = kind, name = name, amountCents = amountCents,
             periodicity = periodicity, startDate = startDate, hasPercent = hasPercent,
             annualRatePercent = rate, accrualMode = accrual, endDate = endDate,
-            amountMode = amountMode, actuals = existingActuals
+            amountMode = AmountMode.PLANNED, actuals = existingActuals
         )
     )
 }
@@ -334,7 +331,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.8.0"
+const val WEB_VERSION = "1.8.1"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"

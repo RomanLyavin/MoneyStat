@@ -238,8 +238,8 @@ fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit, onUp: () -> Unit, on
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            if (r.amountMode == AmountMode.ACTUAL) {
-                Text("фактически · ${r.actuals.size} мес.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            if (r.actuals.isNotEmpty()) {
+                Text("факт · ${r.actuals.size} мес.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onUp, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("▲", maxLines = 1) }
@@ -341,33 +341,28 @@ fun AddEntryForm(
             }
         }
 
-        // планово / фактически
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = amountMode == AmountMode.PLANNED, onClick = { amountMode = AmountMode.PLANNED }, label = { Text("Планово", maxLines = 1) })
-            FilterChip(selected = amountMode == AmountMode.ACTUAL, onClick = { amountMode = AmountMode.ACTUAL }, label = { Text("Фактически", maxLines = 1) })
+        // фактическая сумма по месяцу (если указана — используется вместо плана)
+        Text("Факт за месяц (необязательно)", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = actualMonth, onValueChange = { actualMonth = it }, label = { Text("Месяц") }, placeholder = { Text("2026-12") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = actualAmount, onValueChange = { actualAmount = it }, label = { Text("Факт, ₽") }, modifier = Modifier.weight(1f))
         }
-        if (amountMode == AmountMode.ACTUAL) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = actualMonth, onValueChange = { actualMonth = it }, label = { Text("Месяц") }, placeholder = { Text("2026-12") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = actualAmount, onValueChange = { actualAmount = it }, label = { Text("Факт, ₽") }, modifier = Modifier.weight(1f))
+        Button(onClick = {
+            val ym = YearMonth.parse(actualMonth)
+            val cents = parseRubToCents(actualAmount)
+            when {
+                ym == null -> error = "Месяц в формате ГГГГ-ММ"
+                cents == null -> error = "Некорректная сумма факта"
+                else -> { actuals = actuals + (ym.toString() to cents); actualMonth = ym.toString(); actualAmount = ""; error = "" }
             }
-            Button(onClick = {
-                val ym = YearMonth.parse(actualMonth)
-                val cents = parseRubToCents(actualAmount)
-                when {
-                    ym == null -> error = "Месяц в формате ГГГГ-ММ"
-                    cents == null -> error = "Некорректная сумма факта"
-                    else -> { actuals = actuals + (ym.toString() to cents); actualMonth = ym.toString(); actualAmount = ""; error = "" }
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Записать факт") }
-            for ((k, v) in actuals.toSortedMap()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("$k: ${formatRub(v)}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                    TextButton(onClick = { actuals = actuals - k }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("×") }
-                }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Записать факт") }
+        for ((k, v) in actuals.toSortedMap()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("$k: ${formatRub(v)}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                TextButton(onClick = { actuals = actuals - k }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("×") }
             }
-            Text("Для месяцев без факта используется плановая сумма.", style = MaterialTheme.typography.bodySmall)
         }
+        Text("Если факт указан — берётся он, иначе плановая сумма.", style = MaterialTheme.typography.bodySmall)
 
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 

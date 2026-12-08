@@ -107,17 +107,40 @@ class MoneyStatTest {
     @Test
     fun actualsOverridePlanForMonth() {
         val base = income(amountCents = 10_000, id = "s")
-        val actual = base.copy(
-            amountMode = AmountMode.ACTUAL,
-            actuals = mapOf("2026-12" to 60_000L)
-        )
+        val actual = base.copy(actuals = mapOf("2026-12" to 60_000L))
         assertEquals(60_000, effectiveAmountCents(actual, YearMonth(2026, 12)))
         assertEquals(10_000, effectiveAmountCents(actual, YearMonth(2027, 1)))   // нет факта -> план
         assertEquals(60_000, netMonth(listOf(actual), YearMonth(2026, 12), ref))
         assertEquals(10_000, netMonth(listOf(actual), YearMonth(2027, 1), ref))
-        // плановый режим игнорирует факты
-        val planned = actual.copy(amountMode = AmountMode.PLANNED)
-        assertEquals(10_000, netMonth(listOf(planned), YearMonth(2026, 12), ref))
+        // факт имеет приоритет даже если режим сохранён как PLANNED (совместимость/ожидание пользователя)
+        val plannedWithFact = actual.copy(amountMode = AmountMode.PLANNED)
+        assertEquals(60_000, netMonth(listOf(plannedWithFact), YearMonth(2026, 12), ref))
+    }
+
+    @Test
+    fun actualOverridesPlan_reportedOneTimeExpense() {
+        // разовый расход 3300 в дек 2026, факт за 2026-12 = 1472 -> в расходах должен быть факт
+        val row = Entry(
+            id = "x", kind = Kind.EXPENSE, name = "Моя Яндекс СПЛИТ",
+            amountCents = 330_000, periodicity = Periodicity.ONE_TIME,
+            startDate = SimpleDate(2026, 12, 8), hasPercent = false,
+            annualRatePercent = 0.0, accrualMode = AccrualMode.MONTHLY, endDate = null,
+            amountMode = AmountMode.PLANNED, actuals = mapOf("2026-12" to 147_200L)
+        )
+        val flow = monthFlow(listOf(row), ref, ref)
+        assertEquals(147_200, flow.expenseCents)
+        assertEquals(0, flow.incomeCents)
+        // без факта в другом месяце — план (но разовая только в своём месяце)
+        assertEquals(0, monthFlow(listOf(row), YearMonth(2027, 1), ref).expenseCents)
+    }
+
+    @Test
+    fun actualOverridesPlan_monthlyIncome() {
+        val salary = income(amountCents = 5_000_000, startDate = SimpleDate(2026, 12, 1)).copy(
+            actuals = mapOf("2026-12" to 4_200_000L)
+        )
+        assertEquals(4_200_000, monthFlow(listOf(salary), ref, ref).incomeCents)
+        assertEquals(5_000_000, monthFlow(listOf(salary), YearMonth(2027, 1), ref).incomeCents)
     }
 
     @Test

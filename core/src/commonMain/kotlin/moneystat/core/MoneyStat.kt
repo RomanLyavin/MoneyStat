@@ -318,13 +318,11 @@ fun percentStartMonth(row: Entry, reference: YearMonth): YearMonth = startMonthO
 fun endMonth(row: Entry): YearMonth? = row.endDate?.yearMonth
 
 /**
- * Эффективная сумма строки в месяц [m]: при [AmountMode.ACTUAL] берётся факт за этот месяц (если есть),
- * иначе план.
+ * Эффективная сумма строки в месяц [m]: если для месяца указан факт — берётся факт,
+ * иначе плановая сумма. (Режим amountMode сохранён для совместимости, но факт имеет приоритет.)
  */
 fun effectiveAmountCents(row: Entry, m: YearMonth): Long {
-    if (row.amountMode == AmountMode.ACTUAL) {
-        row.actuals[m.toString()]?.let { return it }
-    }
+    row.actuals[m.toString()]?.let { return it }
     return row.amountCents
 }
 
