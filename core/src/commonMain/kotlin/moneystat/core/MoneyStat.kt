@@ -181,7 +181,7 @@ data class Entry(
     val endDate: SimpleDate?,
     /** Режим суммы: планово (по умолчанию) или фактически. */
     val amountMode: AmountMode = AmountMode.PLANNED,
-    /** Фактические суммы по месяцам: "YYYY-MM" -> копейки. Применяются при [AmountMode.ACTUAL]. */
+    /** Фактические суммы по месяцам: "YYYY-MM" -> копейки. Факт имеет приоритет над планом. */
     val actuals: Map<String, Long> = emptyMap(),
     /** Ручной порядок в таблице (0 = по умолчанию: доходы по алфавиту, затем расходы). */
     val order: Int = 0
@@ -621,7 +621,9 @@ fun totals(rows: List<Entry>, reference: YearMonth): Totals {
             val interest = monthlyInterestCents(row, reference, reference)
             if (interest != 0L) { if (row.kind == Kind.INCOME) incomeInterest += interest else expenseInterest += interest }
         } else {
-            if (row.kind == Kind.INCOME) incomeBase += row.amountCents else expenseBase += row.amountCents
+            // базовая сумма = эффективная (факт, если задан для месяца, иначе план)
+            val amount = effectiveAmountCents(row, reference)
+            if (row.kind == Kind.INCOME) incomeBase += amount else expenseBase += amount
         }
     }
     val baseTotal = incomeBase - expenseBase

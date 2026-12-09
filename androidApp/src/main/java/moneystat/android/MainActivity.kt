@@ -302,8 +302,9 @@ fun AddEntryForm(
     var endDate by remember(existing) { mutableStateOf(existing?.endDate) }
     var amountMode by remember(existing) { mutableStateOf(existing?.amountMode ?: AmountMode.PLANNED) }
     var actuals by remember(existing) { mutableStateOf(existing?.actuals ?: emptyMap()) }
-    var actualMonth by remember { mutableStateOf(SimpleDate.today().toString().take(7)) }
-    var actualAmount by remember { mutableStateOf("") }
+    val initialActual = existing?.actuals?.entries?.maxByOrNull { it.key }
+    var actualMonth by remember(existing) { mutableStateOf(initialActual?.key ?: SimpleDate.today().toString().take(7)) }
+    var actualAmount by remember(existing) { mutableStateOf(initialActual?.value?.let { centsToRubString(it) } ?: "") }
     var error by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -384,7 +385,7 @@ fun AddEntryForm(
                         annualRatePercent = rate.replace(',', '.').toDoubleOrNull() ?: 0.0,
                         accrualMode = accrual,
                         endDate = endDate,
-                        amountMode = amountMode,
+                        amountMode = if (actuals.isNotEmpty()) AmountMode.ACTUAL else AmountMode.PLANNED,
                         actuals = actuals
                     )
                     val problems = validate(entry)

@@ -73,6 +73,16 @@ class MoneyStatTest {
     }
 
     @Test
+    fun totals_reflectActualsForCurrentMonth() {
+        val salary = income(amountCents = 5_000_000, startDate = SimpleDate(2026, 12, 1)).copy(actuals = mapOf("2026-12" to 4_200_000L))
+        val t = totals(listOf(salary), ref)
+        assertEquals(4_200_000, t.incomeBaseCents)
+        assertEquals(4_200_000, t.monthIncomeCents)
+        // строгое тождество: конец = начало + доходы − расходы
+        assertEquals(t.startBalanceCents + t.monthIncomeCents - t.monthExpenseCents, t.endBalanceCents)
+    }
+
+    @Test
     fun monthlyStartDate_anchors() {
         val rows = listOf(income(amountCents = 10_000, startDate = SimpleDate(2027, 1, 1)))
         assertEquals(0, netMonth(rows, YearMonth(2026, 12), ref))

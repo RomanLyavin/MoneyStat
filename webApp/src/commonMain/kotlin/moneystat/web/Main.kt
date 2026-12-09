@@ -271,7 +271,8 @@ private fun wireUp(app: HTMLElement) {
         reader.onload = {
             val text = reader.result as? String ?: ""
             val parsed = if (pendingImportIsCsv) entriesFromCsv(text) { i -> genId() + i } else entriesFromJson(text)
-            if (parsed.isNotEmpty()) { rows = parsed.toMutableList(); save(); render() } else window.alert("Не удалось разобрать файл")
+            val valid = parsed.filter { e -> validate(e).isEmpty() }
+            if (valid.isNotEmpty()) { rows = valid.toMutableList(); save(); render() } else window.alert("Не удалось разобрать файл")
             null
         }
         reader.readAsText(file); input.value = ""
@@ -331,7 +332,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.8.1"
+const val WEB_VERSION = "1.8.2"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"
@@ -361,7 +362,7 @@ private fun wireService(app: HTMLElement) {
                 "Разработчик: Лявин Роман\nПочта: $CONTACT_EMAIL\nПоддержать: $SUPPORT_URL\n$REPO_URL"
         )
     })
-    app.querySelector("#supportBtn")?.addEventListener("click", { window.open(SUPPORT_URL, "_blank") })
+    app.querySelector("#supportBtn")?.addEventListener("click", { window.open(SUPPORT_URL, "_blank", "noopener,noreferrer") })
     app.querySelector("#bugBtn")?.addEventListener("click", {
         val title = "поделиться багом: MoneyStat Web $WEB_VERSION"
         val body = buildString {
@@ -371,7 +372,7 @@ private fun wireService(app: HTMLElement) {
             appendLine(); appendLine("**Опишите проблему**:"); appendLine(); appendLine("**Шаги воспроизведения**:"); appendLine("1. ")
         }
         val url = "$REPO_URL/issues/new?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body)
-        window.open(url, "_blank")
+        window.open(url, "_blank", "noopener,noreferrer")
     })
 }
 
