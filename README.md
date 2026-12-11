@@ -120,7 +120,7 @@ adb shell am start -n moneystat.android/.MainActivity
 - Нет синхронизации Android↔Web; перенос через импорт/экспорт.
 
 
-## Кнопки «О программе» / «Поддержать» / «поделиться багом» (как в Online-Challenges)
+## Кнопки «О программе» / «Поддержать» / «поделиться багом»
 
 - **«О программе»**: версия (`BuildConfig.VERSION_NAME/VERSION_CODE` Android / `WEB_VERSION` Web), разработчик **Лявин Роман**, `lyrv@t-inform.ru`, ссылка на репозиторий, **«Обновить»**, **«поделиться багом»**.
 - **«Поддержать»**: `donate.jpg`, `https://t.tb.ru/pm_short/AOdA22MAdsS`.
