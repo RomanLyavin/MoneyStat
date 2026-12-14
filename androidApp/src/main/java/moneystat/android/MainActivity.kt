@@ -140,20 +140,24 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    val expandedFolders = remember { mutableSetOf<String>() }
-                    for (g in groupEntriesByFolder(rows, reference)) {
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    var expandedFolders by remember { mutableStateOf(setOf<String>()) }
+                    @Composable
+                    fun FolderBlock(g: moneystat.core.EntryGroup, level: Int) {
+                        val key = g.path
+                        val pad = (level * 12).dp
+                        Card(Modifier.fillMaxWidth().padding(start = pad, top = 4.dp, bottom = 4.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(g.name, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
                                     Text(formatRub(g.netCents), fontWeight = FontWeight.Bold, maxLines = 1)
                                     TextButton(onClick = {
-                                        if (expandedFolders.contains(g.name)) expandedFolders.remove(g.name) else expandedFolders.add(g.name)
+                                        expandedFolders = if (expandedFolders.contains(key)) expandedFolders - key else expandedFolders + key
                                     }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                                        Text(if (expandedFolders.contains(g.name)) "▾" else "▸", maxLines = 1)
+                                        Text(if (expandedFolders.contains(key)) "▾" else "▸", maxLines = 1)
                                     }
                                 }
-                                if (expandedFolders.contains(g.name)) {
+                                if (expandedFolders.contains(key)) {
+                                    g.children.forEach { child -> FolderBlock(child, level + 1) }
                                     g.rows.forEach { r ->
                                         EntryCard(
                                             r = r, interest = vm.interestFor(r),
@@ -165,6 +169,9 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                                 }
                             }
                         }
+                    }
+                    for (g in groupEntriesByFolder(rows, reference)) {
+                        FolderBlock(g, 0)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -361,7 +368,7 @@ fun AddEntryForm(
             }
         }
 
-        OutlinedTextField(value = folder, onValueChange = { folder = it }, label = { Text("Папка") }, placeholder = { Text("Название папки") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = folder, onValueChange = { folder = it }, label = { Text("Папка") }, placeholder = { Text("Например, Доходы/Вера") }, modifier = Modifier.fillMaxWidth())
 
         // фактическая сумма по месяцу (если указана — используется вместо плана)
         Text("Факт за месяц (необязательно)", style = MaterialTheme.typography.titleSmall)

@@ -175,6 +175,25 @@ class MoneyStatTest {
     }
 
     @Test
+    fun groupEntriesByFolder_nestedPaths_buildsTree() {
+        val rows = listOf(
+            income(id = "a", name = "Вклад1", amountCents = 100_00).copy(folder = "Доходы/Вера"),
+            income(id = "b", name = "Вклад2", amountCents = 50_00).copy(folder = "Доходы/Вера"),
+            income(id = "c", name = "Зарплата", amountCents = 200_00).copy(folder = "Доходы")
+        )
+        val groups = groupEntriesByFolder(rows, YearMonth(2026, 1))
+        assertEquals(listOf("Доходы"), groups.map { it.name })
+        val income = groups.first()
+        assertEquals(350_00, income.netCents) // includes children
+        assertEquals(listOf("Зарплата"), income.rows.map { it.name })
+        assertEquals(listOf("Вера"), income.children.map { it.name })
+        val vera = income.children.first()
+        assertEquals("Доходы/Вера", vera.path)
+        assertEquals(150_00, vera.netCents)
+        assertEquals(listOf("Вклад1", "Вклад2"), vera.rows.map { it.name })
+    }
+
+    @Test
     fun signedAmountCents_expenseNegative_incomePositive() {
         val inc = income(id = "a", name = "Зарплата", amountCents = 100_00)
         val exp = expense(id = "b", name = "Аренда", amountCents = 30_00)

@@ -9,34 +9,80 @@ val ENTRY_ORDER: Comparator<Entry> =
 /** Строки в порядке отображения. */
 fun sortedEntries(rows: List<Entry>): List<Entry> = rows.sortedWith(ENTRY_ORDER)
 
-/** Папка (группа строк). */
+/** Папка (группа строк), поддерживает вложенность. */
 data class EntryGroup(
-    /** Название папки — ключ группировки. */
+    /** Название папки на этом уровне. */
     val name: String,
-    /** Строки папки в порядке отображения. */
+    /** Полный путь папки (например "Доходы/Вера"). */
+    val path: String,
+    /** Строки, относящиеся непосредственно к этой папке. */
     val rows: List<Entry>,
-    /** Сумма папки за текущий месяц (доходы − расходы, в копейках; расходы отрицательные). */
+    /** Вложенные папки. */
+    val children: List<EntryGroup> = emptyList(),
+    /** Сумма папки за текущий месяц, включая вложенные (доходы − расходы, копейки). */
     val netCents: Long
 )
 
-private fun folderKey(folder: String?): String = folder?.trim()?.takeIf { it.isNotEmpty() } ?: "(без папки)"
+private fun folderSegments(folder: String?): List<String> {
+    val raw = folder?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    return raw.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+private fun folderDisplayPath(folder: String?): String {
+    val segs = folderSegments(folder)
+    return if (segs.isEmpty()) "(без папки)" else segs.joinToString("/")
+}
+
+private data class FolderNode(
+    val name: String,
+    val path: String,
+    val rows: MutableList<Entry> = mutableListOf(),
+    val children: LinkedHashMap<String, FolderNode> = linkedMapOf()
+)
 
 /**
- * Группировка строк по [Entry.folder]: одна папка = одно значение folder.
+ * Группировка строк по [Entry.folder] с поддержкой вложенности.
+ * Разделитель уровней — `/` (например "Доходы/Вера").
  * Пустой/отсутствующий folder -> "(без папки)".
- * Порядок групп — по имени папки; строки внутри группы — в порядке отображения.
- * `netCents` = сумма группы за текущий месяц (как поток месяца по строкам папки).
+ * `netCents` = сумма папки за текущий месяц, включая вложенные.
  */
 fun groupEntriesByFolder(rows: List<Entry>, reference: YearMonth): List<EntryGroup> {
-    val byFolder = linkedMapOf<String, MutableList<Entry>>()
+    val rootChildren = linkedMapOf<String, FolderNode>()
+
+    fun ensureNode(segments: List<String>): FolderNode {
+        var map = rootChildren
+        var node: FolderNode? = null
+        var path = ""
+        for (seg in segments) {
+            path = if (path.isEmpty()) seg else "$path/$seg"
+            val existing = map[seg]
+            node = if (existing != null) existing else {
+                val created = FolderNode(seg, path)
+                map[seg] = created
+                created
+            }
+            map = node.children
+        }
+        return node ?: FolderNode("(без папки)", "(без папки)").also { rootChildren.getOrPut("(без папки)") { it } }
+    }
+
     for (r in sortedEntries(rows)) {
-        byFolder.getOrPut(folderKey(r.folder)) { ArrayList() }.add(r)
+        val segs = folderSegments(r.folder)
+        if (segs.isEmpty()) {
+            rootChildren.getOrPut("(без папки)") { FolderNode("(без папки)", "(без папки)") }.rows.add(r)
+        } else {
+            ensureNode(segs).rows.add(r)
+        }
     }
-    return byFolder.keys.sorted().map { name ->
-        val list = byFolder.getValue(name)
-        val flow = monthFlow(list, reference, reference)
-        EntryGroup(name, list, flow.netCents)
+
+    fun build(node: FolderNode): EntryGroup {
+        val children = node.children.keys.sorted().map { k -> build(node.children.getValue(k)) }
+        val own = if (node.rows.isEmpty()) 0L else monthFlow(node.rows, reference, reference).netCents
+        val net = own + children.sumOf { it.netCents }
+        return EntryGroup(node.name, node.path, node.rows, children, net)
     }
+
+    return rootChildren.keys.sorted().map { k -> build(rootChildren.getValue(k)) }
 }
 
 /** @deprecated Use groupEntriesByFolder. Kept for compatibility. */

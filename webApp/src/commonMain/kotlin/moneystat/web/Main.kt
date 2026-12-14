@@ -91,32 +91,38 @@ private fun render() {
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
-        for (g in groupEntriesByFolder(rows, ref)) {
-            html.append("<div class='folder'>")
-            html.append("<div class='row-between folder-row'><span class='folder-name'>${escapeHtml(g.name)}</span><span class='num nowrap'>${formatRub(g.netCents)}</span><button type='button' class='secondary' data-folder-toggle='${escapeHtml(g.name)}'>${if (expandedFolders.contains(g.name)) "▾" else "▸"}</button></div>")
-            if (expandedFolders.contains(g.name)) {
-                html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
-                for (r in g.rows) {
-                    val interest = monthlyInterestCents(r, ref, ref)
-                    val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
-                    val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
-                    val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
-                    val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
-                    val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
-                    val modeCol = if (r.actuals.isNotEmpty()) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
-                    html.append("<tr>")
-                    html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(signedAmountCents(r))}</td><td class='nowrap'>$period</td>")
-                    html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
-                    html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
-                    html.append("<td class='nowrap'>$endCol</td>")
-                    html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
-                    html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-up='${escapeHtml(r.id)}'>▲</button> <button type='button' class='secondary' data-down='${escapeHtml(r.id)}'>▼</button> <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
-                    html.append("</tr>")
+        fun renderGroup(g: EntryGroup, level: Int) {
+            val pad = 12 * level
+            val key = g.path
+            html.append("<div class='folder' style='margin-left:${pad}px'>")
+            html.append("<div class='row-between folder-row'><span class='folder-name'>${escapeHtml(g.name)}</span><span class='num nowrap'>${formatRub(g.netCents)}</span><button type='button' class='secondary' data-folder-toggle='${escapeHtml(key)}'>${if (expandedFolders.contains(key)) "▾" else "▸"}</button></div>")
+            if (expandedFolders.contains(key)) {
+                for (child in g.children) renderGroup(child, level + 1)
+                if (g.rows.isNotEmpty()) {
+                    html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
+                    for (r in g.rows) {
+                        val interest = monthlyInterestCents(r, ref, ref)
+                        val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
+                        val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
+                        val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
+                        val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
+                        val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
+                        val modeCol = if (r.actuals.isNotEmpty()) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
+                        html.append("<tr>")
+                        html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(signedAmountCents(r))}</td><td class='nowrap'>$period</td>")
+                        html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
+                        html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
+                        html.append("<td class='nowrap'>$endCol</td>")
+                        html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
+                        html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-up='${escapeHtml(r.id)}'>▲</button> <button type='button' class='secondary' data-down='${escapeHtml(r.id)}'>▼</button> <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
+                        html.append("</tr>")
+                    }
+                    html.append("</tbody></table></div>")
                 }
-                html.append("</tbody></table></div>")
             }
             html.append("</div>")
         }
+        for (g in groupEntriesByFolder(rows, ref)) renderGroup(g, 0)
     }
     html.append("<div class='toolbar' style='margin-top:12px;margin-bottom:0'>")
     html.append("<button type='button' class='secondary' id='exportJson'>Экспорт JSON</button><button type='button' class='secondary' id='exportCsv'>Экспорт CSV</button>")
@@ -155,7 +161,7 @@ private fun formHtml(editing: Entry?): String {
       <option value='DAILY' ${sel(accrual == AccrualMode.DAILY)}>Ежедневно</option>
       <option value='AT_END' ${sel(accrual == AccrualMode.AT_END)}>В конце срока</option></select></label>
   <label>Дата окончания<input name='endDate' type='date' value='${editing?.endDate?.toString() ?: ""}'><span class='muted'>пусто = бессрочно</span></label>
-  <label>Папка<input name='folder' placeholder='Название папки' value='${escapeHtml(editing?.folder ?: "")}'></label>
+  <label>Папка<input name='folder' placeholder='Например, Доходы/Вера' value='${escapeHtml(editing?.folder ?: "")}'></label>
   <div class='row'>
     <label style='flex:1'>Месяц факта<input name='actualMonth' placeholder='2026-12' value='${currentMonth()}'></label>
     <label style='flex:1'>Факт, ₽<input name='actualAmount' inputmode='decimal' placeholder='0,00'></label>
