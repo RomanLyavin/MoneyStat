@@ -154,27 +154,32 @@ class MoneyStatTest {
     }
 
     @Test
-    fun groupEntriesByName_groupsByUniqueName_andSumByCurrentMonth() {
+    fun groupEntriesByFolder_groupsByFolder_andSumByCurrentMonth() {
         val rows = listOf(
-            income(amountCents = 10_000, name = "Люба"),
-            income(amountCents = 20_000, name = "Люба", id = "i2"),
-            expense(amountCents = 5_000, name = "ТБанк карда", periodicity = Periodicity.ONE_TIME, startDate = SimpleDate(2026, 12, 1))
+            income(id = "a", name = "Зарплата", amountCents = 100_00).copy(folder = "Доходы"),
+            income(id = "b", name = "Бонус", amountCents = 50_00).copy(folder = "Доходы"),
+            expense(id = "c", name = "Аренда", amountCents = 30_00).copy(folder = "Расходы"),
+            expense(id = "d", name = "Люба", amountCents = 10_00).copy(folder = "Семья"),
+            expense(id = "e", name = "Мама", amountCents = 5_00).copy(folder = "Семья"),
+            income(id = "f", name = "Без папки", amountCents = 1_00)
         )
-        val groups = groupEntriesByName(rows, ref)
-        assertEquals(listOf("Люба", "ТБанк карда"), groups.map { it.name })
-        val lyuba = groups.first { it.name == "Люба" }
-        assertEquals(listOf("Люба", "Люба"), lyuba.rows.map { it.name })
-        // сумма группы: 10 000 + 20 000 = 30 000 (доход)
-        assertEquals(30_000, lyuba.netCents)
-        val tb = groups.first { it.name == "ТБанк карда" }
-        // расход отрицательный
-        assertEquals(-5_000, tb.netCents)
+        val groups = groupEntriesByFolder(rows, YearMonth(2026, 1))
+        assertEquals(listOf("(без папки)", "Доходы", "Расходы", "Семья"), groups.map { it.name })
+        val incomeGroup = groups.first { it.name == "Доходы" }
+        assertEquals(150_00, incomeGroup.netCents)
+        assertEquals(listOf("Бонус", "Зарплата"), incomeGroup.rows.map { it.name })
+        val rent = groups.first { it.name == "Расходы" }
+        assertEquals(-30_00, rent.netCents)
+        val none = groups.first { it.name == "(без папки)" }
+        assertEquals(1_00, none.netCents)
     }
 
     @Test
     fun signedAmountCents_expenseNegative_incomePositive() {
-        assertEquals(-5_000, signedAmountCents(expense(amountCents = 5_000)))
-        assertEquals(10_000, signedAmountCents(income(amountCents = 10_000)))
+        val inc = income(id = "a", name = "Зарплата", amountCents = 100_00)
+        val exp = expense(id = "b", name = "Аренда", amountCents = 30_00)
+        assertEquals(100_00, signedAmountCents(inc))
+        assertEquals(-30_00, signedAmountCents(exp))
     }
 
     @Test

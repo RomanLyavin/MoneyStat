@@ -9,9 +9,9 @@ val ENTRY_ORDER: Comparator<Entry> =
 /** Строки в порядке отображения. */
 fun sortedEntries(rows: List<Entry>): List<Entry> = rows.sortedWith(ENTRY_ORDER)
 
-/** Папка (уникальное название строки). */
+/** Папка (группа строк). */
 data class EntryGroup(
-    /** Уникальное название строки — ключа группировки. */
+    /** Название папки — ключ группировки. */
     val name: String,
     /** Строки папки в порядке отображения. */
     val rows: List<Entry>,
@@ -19,22 +19,28 @@ data class EntryGroup(
     val netCents: Long
 )
 
+private fun folderKey(folder: String?): String = folder?.trim()?.takeIf { it.isNotEmpty() } ?: "(без папки)"
+
 /**
- * Группировка строк по [Entry.name]: уникальное название = одна папка.
- * Порядок групп — по имени; строки внутри группы — в порядке отображения.
+ * Группировка строк по [Entry.folder]: одна папка = одно значение folder.
+ * Пустой/отсутствующий folder -> "(без папки)".
+ * Порядок групп — по имени папки; строки внутри группы — в порядке отображения.
  * `netCents` = сумма группы за текущий месяц (как поток месяца по строкам папки).
  */
-fun groupEntriesByName(rows: List<Entry>, reference: YearMonth): List<EntryGroup> {
-    val byName = linkedMapOf<String, MutableList<Entry>>()
+fun groupEntriesByFolder(rows: List<Entry>, reference: YearMonth): List<EntryGroup> {
+    val byFolder = linkedMapOf<String, MutableList<Entry>>()
     for (r in sortedEntries(rows)) {
-        byName.getOrPut(r.name) { ArrayList() }.add(r)
+        byFolder.getOrPut(folderKey(r.folder)) { ArrayList() }.add(r)
     }
-    return byName.keys.sorted().map { name ->
-        val list = byName.getValue(name)
+    return byFolder.keys.sorted().map { name ->
+        val list = byFolder.getValue(name)
         val flow = monthFlow(list, reference, reference)
         EntryGroup(name, list, flow.netCents)
     }
 }
+
+/** @deprecated Use groupEntriesByFolder. Kept for compatibility. */
+fun groupEntriesByName(rows: List<Entry>, reference: YearMonth): List<EntryGroup> = groupEntriesByFolder(rows, reference)
 
 /** Сумма строки за текущий месяц (доходы − расходы, в копейках; расходы отрицательные). */
 fun entryNetCentsInMonth(r: Entry, reference: YearMonth): Long = monthFlow(listOf(r), reference, reference).netCents
@@ -204,6 +210,8 @@ data class Entry(
     val id: String,
     val kind: Kind,
     val name: String,
+    /** Название папки (иерархия); null/пусто = группа «(без папки)». */
+    val folder: String? = null,
     val amountCents: Long,
     val periodicity: Periodicity,
     val startDate: SimpleDate?,

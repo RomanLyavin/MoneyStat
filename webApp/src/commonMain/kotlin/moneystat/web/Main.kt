@@ -91,7 +91,7 @@ private fun render() {
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
-        for (g in groupEntriesByName(rows, ref)) {
+        for (g in groupEntriesByFolder(rows, ref)) {
             html.append("<div class='folder'>")
             html.append("<div class='row-between folder-row'><span class='folder-name'>${escapeHtml(g.name)}</span><span class='num nowrap'>${formatRub(g.netCents)}</span><button type='button' class='secondary' data-folder-toggle='${escapeHtml(g.name)}'>${if (expandedFolders.contains(g.name)) "▾" else "▸"}</button></div>")
             if (expandedFolders.contains(g.name)) {
@@ -155,6 +155,7 @@ private fun formHtml(editing: Entry?): String {
       <option value='DAILY' ${sel(accrual == AccrualMode.DAILY)}>Ежедневно</option>
       <option value='AT_END' ${sel(accrual == AccrualMode.AT_END)}>В конце срока</option></select></label>
   <label>Дата окончания<input name='endDate' type='date' value='${editing?.endDate?.toString() ?: ""}'><span class='muted'>пусто = бессрочно</span></label>
+  <label>Папка<input name='folder' placeholder='Название папки' value='${escapeHtml(editing?.folder ?: "")}'></label>
   <div class='row'>
     <label style='flex:1'>Месяц факта<input name='actualMonth' placeholder='2026-12' value='${currentMonth()}'></label>
     <label style='flex:1'>Факт, ₽<input name='actualAmount' inputmode='decimal' placeholder='0,00'></label>
@@ -310,14 +311,17 @@ private fun readForm(form: HTMLFormElement, editingId: String?): FormResult {
     val rate = field("rate").replace(',', '.').toDoubleOrNull() ?: 0.0
     val accrual = when (selVal("accrual")) { "DAILY" -> AccrualMode.DAILY; "AT_END" -> AccrualMode.AT_END; else -> AccrualMode.MONTHLY }
     val endDate = SimpleDate.parse(field("endDate"))
-    val existingActuals = editingId?.let { id -> rows.firstOrNull { it.id == id }?.actuals } ?: emptyMap()
+    val folder = field("folder").ifBlank { null }
+    val existing = editingId?.let { id -> rows.firstOrNull { it.id == id } }
+    val existingActuals = existing?.actuals ?: emptyMap()
 
     return FormResult.Ok(
         Entry(
-            id = editingId ?: genId(), kind = kind, name = name, amountCents = amountCents,
+            id = editingId ?: genId(), kind = kind, name = name, folder = folder, amountCents = amountCents,
             periodicity = periodicity, startDate = startDate, hasPercent = hasPercent,
             annualRatePercent = rate, accrualMode = accrual, endDate = endDate,
-            amountMode = AmountMode.PLANNED, actuals = existingActuals
+            amountMode = AmountMode.PLANNED, actuals = existingActuals,
+            order = existing?.order ?: 0
         )
     )
 }

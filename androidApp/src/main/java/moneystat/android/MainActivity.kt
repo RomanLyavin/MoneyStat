@@ -141,7 +141,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val expandedFolders = remember { mutableSetOf<String>() }
-                    for (g in groupEntriesByName(rows, reference)) {
+                    for (g in groupEntriesByFolder(rows, reference)) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -311,6 +311,7 @@ fun AddEntryForm(
 ) {
     var kindName by remember(existing) { mutableStateOf(existing?.kind?.name ?: "INCOME") }
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
+    var folder by remember(existing) { mutableStateOf(existing?.folder ?: "") }
     var amount by remember(existing) { mutableStateOf(existing?.amountCents?.let { centsToRubString(it).replace('.', ',') } ?: "") }
     var periodicityName by remember(existing) { mutableStateOf(existing?.periodicity?.name ?: "MONTHLY") }
     var startDate by remember(existing) { mutableStateOf(existing?.startDate) }
@@ -360,6 +361,8 @@ fun AddEntryForm(
             }
         }
 
+        OutlinedTextField(value = folder, onValueChange = { folder = it }, label = { Text("Папка") }, placeholder = { Text("Название папки") }, modifier = Modifier.fillMaxWidth())
+
         // фактическая сумма по месяцу (если указана — используется вместо плана)
         Text("Факт за месяц (необязательно)", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -396,6 +399,7 @@ fun AddEntryForm(
                         id = existing?.id ?: "",
                         kind = kind,
                         name = name.trim(),
+                        folder = folder.trim().ifBlank { null },
                         amountCents = amountCents,
                         periodicity = periodicity,
                         startDate = startDate,
@@ -404,7 +408,8 @@ fun AddEntryForm(
                         accrualMode = accrual,
                         endDate = endDate,
                         amountMode = if (actuals.isNotEmpty()) AmountMode.ACTUAL else AmountMode.PLANNED,
-                        actuals = actuals
+                        actuals = actuals,
+                        order = existing?.order ?: 0
                     )
                     val problems = validate(entry)
                     if (problems.isNotEmpty()) error = problems.joinToString("; ") else { onSubmit(entry); error = "" }

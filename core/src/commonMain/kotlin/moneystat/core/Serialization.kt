@@ -179,6 +179,7 @@ fun entryToJson(r: Entry): String {
     sb.append("\"id\":\"").append(Json.escape(r.id)).append('"')
     sb.append(",\"kind\":\"").append(r.kind.name).append('"')
     sb.append(",\"name\":\"").append(Json.escape(r.name)).append('"')
+    sb.append(",\"folder\":").append(if (r.folder == null) "null" else "\"" + Json.escape(r.folder) + "\"")
     sb.append(",\"amountCents\":").append(r.amountCents)
     sb.append(",\"periodicity\":\"").append(r.periodicity.name).append('"')
     sb.append(",\"startDate\":").append(if (r.startDate == null) "null" else "\"" + r.startDate + "\"")
@@ -220,6 +221,7 @@ fun entriesFromJson(text: String): List<Entry> {
                 id = m["id"]?.strOrNull() ?: continue,
                 kind = parseEnum<Kind>(m["kind"]?.strOrNull()) ?: Kind.INCOME,
                 name = m["name"]?.strOrNull() ?: "",
+                folder = m["folder"]?.strOrNull()?.takeIf { it.isNotBlank() },
                 amountCents = m["amountCents"]?.longOrNull() ?: 0L,
                 periodicity = parseEnum<Periodicity>(m["periodicity"]?.strOrNull()) ?: Periodicity.MONTHLY,
                 startDate = startDate,
@@ -247,7 +249,7 @@ private inline fun <reified T : Enum<T>> parseEnum(name: String?): T? =
 
 val CSV_HEADER = listOf(
     "id", "kind", "name", "amountRub", "periodicity", "startDate",
-    "hasPercent", "annualRatePercent", "accrualMode", "endDate", "amountMode", "actuals", "order"
+    "hasPercent", "annualRatePercent", "accrualMode", "endDate", "amountMode", "actuals", "order", "folder"
 )
 
 /** Факты для CSV: "2026-12=120000;2027-01=100000". */
@@ -273,7 +275,7 @@ fun entriesToCsv(rows: List<Entry>): String {
         val cols = listOf(
             r.id, r.kind.name, r.name, centsToRubString(r.amountCents), r.periodicity.name,
             r.startDate?.toString() ?: "", r.hasPercent.toString(), r.annualRatePercent.toString(),
-            r.accrualMode.name, r.endDate?.toString() ?: "", r.amountMode.name, actualsToCsv(r.actuals), r.order.toString()
+            r.accrualMode.name, r.endDate?.toString() ?: "", r.amountMode.name, actualsToCsv(r.actuals), r.order.toString(), r.folder ?: ""
         )
         sb.append(cols.joinToString(",") { csvEscape(it) }).append('\n')
     }
@@ -288,6 +290,7 @@ fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
     val hasHeader = header.firstOrNull() == "id" || header.contains("amountrub") || header.contains("kind")
     val dataRows = if (hasHeader) rows.drop(1) else rows
     val colEnd = if (hasHeader && header.contains("enddate")) header.indexOf("enddate") else if (hasHeader && header.contains("termonths")) header.indexOf("termonths") else 9
+    val colFolder = if (hasHeader && header.contains("folder")) header.indexOf("folder") else -1
     val out = ArrayList<Entry>()
     var idx = 0
     for (cols in dataRows) {
@@ -300,11 +303,13 @@ fun entriesFromCsv(text: String, idGen: (Int) -> String): List<Entry> {
             val term = col(colEnd).toIntOrNull() ?: 0
             if (term >= 1 && startDate != null) startDate.plusMonths(term) else null
         }
+        val folder = if (colFolder >= 0) col(colFolder).ifBlank { null } else null
         out.add(
             Entry(
                 id = col(0).ifBlank { idGen(idx) },
                 kind = parseEnum<Kind>(col(1)) ?: Kind.INCOME,
                 name = col(2),
+                folder = folder,
                 amountCents = parseRubToCents(col(3)) ?: 0L,
                 periodicity = parseEnum<Periodicity>(col(4)) ?: Periodicity.MONTHLY,
                 startDate = startDate,
