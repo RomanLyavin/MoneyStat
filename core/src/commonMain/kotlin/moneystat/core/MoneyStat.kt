@@ -9,6 +9,39 @@ val ENTRY_ORDER: Comparator<Entry> =
 /** Строки в порядке отображения. */
 fun sortedEntries(rows: List<Entry>): List<Entry> = rows.sortedWith(ENTRY_ORDER)
 
+/** Папка (уникальное название строки). */
+data class EntryGroup(
+    /** Уникальное название строки — ключа группировки. */
+    val name: String,
+    /** Строки папки в порядке отображения. */
+    val rows: List<Entry>,
+    /** Сумма папки за текущий месяц (доходы − расходы, в копейках; расходы отрицательные). */
+    val netCents: Long
+)
+
+/**
+ * Группировка строк по [Entry.name]: уникальное название = одна папка.
+ * Порядок групп — по имени; строки внутри группы — в порядке отображения.
+ * `netCents` = сумма группы за текущий месяц (как поток месяца по строкам папки).
+ */
+fun groupEntriesByName(rows: List<Entry>, reference: YearMonth): List<EntryGroup> {
+    val byName = linkedMapOf<String, MutableList<Entry>>()
+    for (r in sortedEntries(rows)) {
+        byName.getOrPut(r.name) { ArrayList() }.add(r)
+    }
+    return byName.keys.sorted().map { name ->
+        val list = byName.getValue(name)
+        val flow = monthFlow(list, reference, reference)
+        EntryGroup(name, list, flow.netCents)
+    }
+}
+
+/** Сумма строки за текущий месяц (доходы − расходы, в копейках; расходы отрицательные). */
+fun entryNetCentsInMonth(r: Entry, reference: YearMonth): Long = monthFlow(listOf(r), reference, reference).netCents
+
+/** Знак суммы строки для отображения: расход отрицательный, доход положительный. */
+fun signedAmountCents(r: Entry): Long = if (r.kind == Kind.EXPENSE) -r.amountCents else r.amountCents
+
 /**
  * Переместить строку [id] на [delta] (−1 = вверх, +1 = вниз) в порядке отображения.
  * При первом перемещении явный `order` проставляется всем строкам.

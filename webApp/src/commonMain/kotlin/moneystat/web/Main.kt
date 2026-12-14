@@ -19,6 +19,7 @@ private var months = 3
 private var addExpanded = false
 private var editingId: String? = null
 private var dark = false
+private var expandedFolders = mutableSetOf<String>()
 
 private fun currentMonth(): YearMonth { val d = Date(); return YearMonth(d.getFullYear(), d.getMonth() + 1) }
 
@@ -90,25 +91,32 @@ private fun render() {
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
     } else {
-        html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
-        for (r in sortedEntries(rows)) {
-            val interest = monthlyInterestCents(r, ref, ref)
-            val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
-            val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
-            val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
-            val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
-            val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
-            val modeCol = if (r.actuals.isNotEmpty()) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
-            html.append("<tr>")
-            html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(r.amountCents)}</td><td class='nowrap'>$period</td>")
-            html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
-            html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
-            html.append("<td class='nowrap'>$endCol</td>")
-            html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
-            html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-up='${escapeHtml(r.id)}'>▲</button> <button type='button' class='secondary' data-down='${escapeHtml(r.id)}'>▼</button> <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
-            html.append("</tr>")
+        for (g in groupEntriesByName(rows, ref)) {
+            html.append("<div class='folder'>")
+            html.append("<div class='row-between folder-row'><span class='folder-name'>${escapeHtml(g.name)}</span><span class='num nowrap'>${formatRub(g.netCents)}</span><button type='button' class='secondary' data-folder-toggle='${escapeHtml(g.name)}'>${if (expandedFolders.contains(g.name)) "▾" else "▸"}</button></div>")
+            if (expandedFolders.contains(g.name)) {
+                html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
+                for (r in g.rows) {
+                    val interest = monthlyInterestCents(r, ref, ref)
+                    val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
+                    val percLabel = if (r.kind == Kind.INCOME) "вклад" else "проценты"
+                    val percBadge = if (r.hasPercent) "<span class='badge'>$percLabel</span>" else "<span class='muted'>—</span>"
+                    val period = if (r.periodicity == Periodicity.MONTHLY) "ежемесячно" else "разово"
+                    val endCol = if (r.hasPercent) (r.endDate?.toString() ?: "<span class='muted'>бессрочно</span>") else "<span class='muted'>—</span>"
+                    val modeCol = if (r.actuals.isNotEmpty()) "<span class='badge'>факт ${r.actuals.size} мес</span>" else "<span class='muted'>план</span>"
+                    html.append("<tr>")
+                    html.append("<td class='nowrap'>$typeLabel</td><td>${escapeHtml(r.name)}</td><td class='num nowrap'>${formatRub(signedAmountCents(r))}</td><td class='nowrap'>$period</td>")
+                    html.append("<td class='nowrap'>${r.startDate?.toString() ?: "<span class='muted'>—</span>"}</td><td class='nowrap'>$percBadge</td>")
+                    html.append("<td class='num'>${if (r.hasPercent) num(r.annualRatePercent) else "<span class='muted'>—</span>"}</td>")
+                    html.append("<td class='nowrap'>$endCol</td>")
+                    html.append("<td class='num nowrap'>${formatRub(interest)}</td>")
+                    html.append("<td class='nowrap'>$modeCol <button type='button' class='secondary' data-up='${escapeHtml(r.id)}'>▲</button> <button type='button' class='secondary' data-down='${escapeHtml(r.id)}'>▼</button> <button type='button' class='secondary' data-edit='${escapeHtml(r.id)}'>Изменить</button></td>")
+                    html.append("</tr>")
+                }
+                html.append("</tbody></table></div>")
+            }
+            html.append("</div>")
         }
-        html.append("</tbody></table></div>")
     }
     html.append("<div class='toolbar' style='margin-top:12px;margin-bottom:0'>")
     html.append("<button type='button' class='secondary' id='exportJson'>Экспорт JSON</button><button type='button' class='secondary' id='exportCsv'>Экспорт CSV</button>")
@@ -188,6 +196,12 @@ private fun wireUp(app: HTMLElement) {
         val b = editBtns.item(i) as? HTMLElement ?: continue
         val id = b.getAttribute("data-edit") ?: continue
         b.addEventListener("click", { editingId = id; addExpanded = true; render() })
+    }
+    val folderToggles = app.querySelectorAll("[data-folder-toggle]")
+    for (i in 0 until folderToggles.length) {
+        val b = folderToggles.item(i) as? HTMLElement ?: continue
+        val name = b.getAttribute("data-folder-toggle") ?: continue
+        b.addEventListener("click", { if (expandedFolders.contains(name)) expandedFolders.remove(name) else expandedFolders.add(name); render() })
     }
     app.querySelector("#cancelEdit")?.addEventListener("click", { editingId = null; render() })
 
@@ -332,7 +346,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.8.2"
+const val WEB_VERSION = "1.8.3"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"
@@ -343,7 +357,7 @@ private fun serviceCardHtml(): String {
     val sb = StringBuilder()
     sb.append("<div class='card'>")
     sb.append("<h2>О программе · Обновления</h2>")
-    sb.append("<p class='muted'>MoneyStat ${escapeHtml(WEB_VERSION)} (Web). Учёт финансов, рубли. Веб-версия: <a href='$WEB_URL'>$WEB_URL</a>. " +
+    sb.append("<p class='muted'>MoneyStat ${escapeHtml(WEB_VERSION)} (Web). Учёт финансов, рубли. " +
         "Данные локально в браузере; импорт/экспорт JSON/CSV. Обновления — перезагрузка свежей сборки.</p>")
     sb.append("<div class='toolbar service'>")
     sb.append("<button type='button' class='secondary' id='aboutBtn'>О программе</button>")

@@ -140,13 +140,31 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    sortedEntries(rows).forEach { r ->
-                        EntryCard(
-                            r = r, interest = vm.interestFor(r),
-                            onEdit = { editing = r; addExpanded = true },
-                            onUp = { vm.move(r.id, -1) },
-                            onDown = { vm.move(r.id, 1) }
-                        )
+                    val expandedFolders = remember { mutableSetOf<String>() }
+                    for (g in groupEntriesByName(rows, reference)) {
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(g.name, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
+                                    Text(formatRub(g.netCents), fontWeight = FontWeight.Bold, maxLines = 1)
+                                    TextButton(onClick = {
+                                        if (expandedFolders.contains(g.name)) expandedFolders.remove(g.name) else expandedFolders.add(g.name)
+                                    }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(if (expandedFolders.contains(g.name)) "▾" else "▸", maxLines = 1)
+                                    }
+                                }
+                                if (expandedFolders.contains(g.name)) {
+                                    g.rows.forEach { r ->
+                                        EntryCard(
+                                            r = r, interest = vm.interestFor(r),
+                                            onEdit = { editing = r; addExpanded = true },
+                                            onUp = { vm.move(r.id, -1) },
+                                            onDown = { vm.move(r.id, 1) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -228,7 +246,7 @@ fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit, onUp: () -> Unit, on
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Text(formatRub(r.amountCents), fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(formatRub(signedAmountCents(r)), fontWeight = FontWeight.Bold, maxLines = 1)
             }
             if (r.hasPercent) {
                 Spacer(Modifier.height(4.dp))

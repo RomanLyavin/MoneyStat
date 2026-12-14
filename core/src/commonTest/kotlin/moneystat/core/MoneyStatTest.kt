@@ -154,6 +154,30 @@ class MoneyStatTest {
     }
 
     @Test
+    fun groupEntriesByName_groupsByUniqueName_andSumByCurrentMonth() {
+        val rows = listOf(
+            income(amountCents = 10_000, name = "Люба"),
+            income(amountCents = 20_000, name = "Люба", id = "i2"),
+            expense(amountCents = 5_000, name = "ТБанк карда", periodicity = Periodicity.ONE_TIME, startDate = SimpleDate(2026, 12, 1))
+        )
+        val groups = groupEntriesByName(rows, ref)
+        assertEquals(listOf("Люба", "ТБанк карда"), groups.map { it.name })
+        val lyuba = groups.first { it.name == "Люба" }
+        assertEquals(listOf("Люба", "Люба"), lyuba.rows.map { it.name })
+        // сумма группы: 10 000 + 20 000 = 30 000 (доход)
+        assertEquals(30_000, lyuba.netCents)
+        val tb = groups.first { it.name == "ТБанк карда" }
+        // расход отрицательный
+        assertEquals(-5_000, tb.netCents)
+    }
+
+    @Test
+    fun signedAmountCents_expenseNegative_incomePositive() {
+        assertEquals(-5_000, signedAmountCents(expense(amountCents = 5_000)))
+        assertEquals(10_000, signedAmountCents(income(amountCents = 10_000)))
+    }
+
+    @Test
     fun fromEpochDay_roundTrip() {
         for (d in listOf(SimpleDate(1970, 1, 1), SimpleDate(2024, 2, 29), SimpleDate(2000, 12, 31), SimpleDate(1999, 1, 1))) {
             assertEquals(d, SimpleDate.fromEpochDay(d.toEpochDay()))
