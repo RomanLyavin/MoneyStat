@@ -1,6 +1,7 @@
 # MoneyStat — простенький учёт финансов (Android + Web)
 
 **🌐 Веб-версия: https://romanlyavin.github.io/MoneyStat/** · Android APK: [GitHub Releases](https://github.com/RomanLyavin/MoneyStat/releases/latest)
+<img width="599" height="580" alt="image" src="https://github.com/user-attachments/assets/6a9b5f84-bc18-4351-bd3b-fe3fbbb07958" />
 
 Табличка «доходы / расходы / итого». Доходы и расходы — произвольные строки. Валюта **RUB**, язык интерфейса **русский**.
 
@@ -122,7 +123,7 @@ adb shell am start -n moneystat.android/.MainActivity
 - Нет синхронизации Android↔Web; перенос через импорт/экспорт.
 
 
-## Кнопки «О программе» / «Поддержать» / «поделиться багом» (как в Online-Challenges)
+## Кнопки «О программе» / «Поддержать» / «поделиться багом»
 
 - **«О программе»**: версия (`BuildConfig.VERSION_NAME/VERSION_CODE` Android / `WEB_VERSION` Web), разработчик **Лявин Роман**, `lyrv@t-inform.ru`, ссылка на репозиторий, **«Обновить»**, **«поделиться багом»**.
 - **«Поддержать»**: `donate.jpg`, `https://t.tb.ru/pm_short/AOdA22MAdsS`.
