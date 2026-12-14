@@ -372,7 +372,7 @@ private fun wireService(app: HTMLElement) {
     app.querySelector("#aboutBtn")?.addEventListener("click", {
         window.alert(
             "MoneyStat $WEB_VERSION (Web)\n\nУчёт финансов: доходы/расходы, периодичность, вклад/проценты, итого + прогноз.\n" +
-                "Данные хранятся локально; импорт/экспорт JSON/CSV.\nВеб-версия: $WEB_URL\n\n" +
+                "Данные хранятся локально; импорт/экспорт JSON/CSV.\n\n" +
                 "Разработчик: Лявин Роман\nПочта: $CONTACT_EMAIL\nПоддержать: $SUPPORT_URL\n$REPO_URL"
         )
     })
