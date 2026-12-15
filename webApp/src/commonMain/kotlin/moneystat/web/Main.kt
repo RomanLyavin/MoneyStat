@@ -13,7 +13,10 @@ import org.w3c.files.FileReader
 import kotlin.js.Date
 
 private const val STORAGE_KEY = "moneystat.entries"
+private const val BACKUP_KEY = "moneystat.entries.bak"
 private const val DARK_KEY = "moneystat.dark"
+private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+private var saveErrorShown = false
 private var rows: MutableList<Entry> = mutableListOf()
 private var months = 3
 private var addExpanded = false
@@ -27,15 +30,49 @@ fun main() {
     rows = load().toMutableList()
     dark = try { localStorage.getItem(DARK_KEY) == "1" } catch (e: Throwable) { false }
     applyDark()
+    val app = document.getElementById("app") as? HTMLElement
+    if (app != null) bindEvents(app)
     render()
 }
 
 private fun load(): List<Entry> {
     val raw = try { localStorage.getItem(STORAGE_KEY) } catch (e: Throwable) { null } ?: return emptyList()
-    return try { entriesFromJson(raw) } catch (e: Throwable) { emptyList() }
+    val main = parseStored(raw)
+    if (main != null) return main
+    // Повреждённые основные данные — пробуем резервную копию.
+    val backup = try { localStorage.getItem(BACKUP_KEY) } catch (e: Throwable) { null }
+    val fromBackup = if (backup != null && backup != raw) parseStored(backup) else null
+    if (fromBackup != null) {
+        try { window.alert("Основные данные повреждены — загружена резервная копия.") } catch (e: Throwable) {}
+        return fromBackup
+    }
+    return emptyList()
 }
 
-private fun save() { try { localStorage.setItem(STORAGE_KEY, entriesToJson(rows)) } catch (e: Throwable) {} }
+private fun parseStored(raw: String): List<Entry>? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed == "[]") return emptyList()
+    val parsed = try { entriesFromJson(trimmed) } catch (e: Throwable) { return null }
+    if (parsed.isEmpty()) return null
+    return parsed
+}
+
+private fun save(): Boolean {
+    val data = entriesToJson(rows)
+    return try {
+        val previous = localStorage.getItem(STORAGE_KEY)
+        if (!previous.isNullOrBlank() && previous != data) localStorage.setItem(BACKUP_KEY, previous)
+        localStorage.setItem(STORAGE_KEY, data)
+        true
+    } catch (e: Throwable) {
+        if (!saveErrorShown) {
+            saveErrorShown = true
+            try { window.alert("Не удалось сохранить данные в браузере (хранилище недоступно или заполнено).") } catch (ignored: Throwable) {}
+        }
+        false
+    }
+}
 private fun applyDark() { document.documentElement?.setAttribute("data-theme", if (dark) "dark" else "light") }
 
 // -------------------- рендер --------------------
@@ -135,8 +172,6 @@ private fun render() {
     html.append(serviceCardHtml())
 
     app.innerHTML = html.toString()
-    wireUp(app)
-    wireService(app)
 }
 
 private fun formHtml(editing: Entry?): String {
@@ -145,7 +180,8 @@ private fun formHtml(editing: Entry?): String {
     val hasPercent = editing?.hasPercent ?: false
     val accrual = editing?.accrualMode ?: AccrualMode.MONTHLY
     val actualsHtml = (editing?.actuals ?: emptyMap()).entries.sortedBy { it.key }.joinToString("") { (k, v) ->
-        "<div class='row-between'><span class='muted'>$k: ${formatRub(v)}</span><button type='button' class='danger' data-actual-del='$k'>×</button></div>"
+        "<div class='row-between'><span class='muted'>${escapeHtml(k)}: ${escapeHtml(formatRub(v))}</span>" +
+            "<button type='button' class='danger' data-actual-del='${escapeHtml(k)}'>×</button></div>"
     }
     return """
 <form id='addForm'>
@@ -182,121 +218,202 @@ private fun box(label: String, value: String, cls: String?): String =
 
 // -------------------- события --------------------
 
-private fun wireUp(app: HTMLElement) {
-    app.querySelector("#darkToggle")?.addEventListener("change", { ev: Event ->
-        dark = (ev.target as? HTMLInputElement)?.checked ?: false
-        try { localStorage.setItem(DARK_KEY, if (dark) "1" else "0") } catch (e: Throwable) {}
-        applyDark(); render()
-    })
-
-    app.querySelector("#toggleAdd")?.addEventListener("click", { addExpanded = !addExpanded; if (!addExpanded) editingId = null; render() })
-
-    val monthBtns = app.querySelectorAll("[data-months]")
-    for (i in 0 until monthBtns.length) {
-        val b = monthBtns.item(i) as? HTMLElement ?: continue
-        val n = b.getAttribute("data-months")?.toIntOrNull() ?: continue
-        b.addEventListener("click", { months = n; render() })
+/** Ближайший предок (включая сам элемент) с заданным data-атрибутом. */
+private fun HTMLElement.closestAttr(attr: String): HTMLElement? {
+    var el: HTMLElement? = this
+    while (el != null) {
+        if (el.hasAttribute(attr)) return el
+        el = el.parentElement as? HTMLElement
     }
+    return null
+}
 
-    val editBtns = app.querySelectorAll("[data-edit]")
-    for (i in 0 until editBtns.length) {
-        val b = editBtns.item(i) as? HTMLElement ?: continue
-        val id = b.getAttribute("data-edit") ?: continue
-        b.addEventListener("click", { editingId = id; addExpanded = true; render() })
+/** id ближайшего предка (включая сам элемент) с непустым id. */
+private fun HTMLElement.closestId(): String? {
+    var el: HTMLElement? = this
+    while (el != null) {
+        if (el.id.isNotEmpty()) return el.id
+        el = el.parentElement as? HTMLElement
     }
-    val folderToggles = app.querySelectorAll("[data-folder-toggle]")
-    for (i in 0 until folderToggles.length) {
-        val b = folderToggles.item(i) as? HTMLElement ?: continue
-        val name = b.getAttribute("data-folder-toggle") ?: continue
-        b.addEventListener("click", { if (expandedFolders.contains(name)) expandedFolders.remove(name) else expandedFolders.add(name); render() })
-    }
-    app.querySelector("#cancelEdit")?.addEventListener("click", { editingId = null; render() })
+    return null
+}
 
-    for (attr in listOf("data-up", "data-down")) {
-        val buttons = app.querySelectorAll("[$attr]")
-        for (i in 0 until buttons.length) {
-            val b = buttons.item(i) as? HTMLElement ?: continue
-            val id = b.getAttribute(attr) ?: continue
-            b.addEventListener("click", {
-                rows = moveEntry(rows, id, if (attr == "data-up") -1 else 1).toMutableList()
+private fun applyForm(app: HTMLElement, form: HTMLFormElement, extraActual: Pair<String, Long>? = null) {
+    val err = app.querySelector("#formErr") as? HTMLElement
+    when (val res = readForm(form, editingId)) {
+        is FormResult.Err -> err?.textContent = res.message
+        is FormResult.Ok -> {
+            var entry = res.entry
+            if (extraActual != null) entry = entry.copy(actuals = entry.actuals + extraActual)
+            val problems = validate(entry)
+            if (problems.isNotEmpty()) err?.textContent = problems.joinToString("; ")
+            else {
+                val idx = rows.indexOfFirst { it.id == entry.id }
+                if (idx >= 0) rows[idx] = entry else rows.add(entry)
+                editingId = entry.id; addExpanded = true
                 save(); render()
-            })
+            }
         }
     }
+}
 
-    app.querySelector("#deleteEntry")?.addEventListener("click", {
-        val id = editingId ?: return@addEventListener
-        rows.removeAll { it.id == id }
-        editingId = null; addExpanded = false
-        save(); render()
-    })
-
-    val form = app.querySelector("#addForm") as? HTMLFormElement
-    form?.let { f ->
-        fun applyForm(extraActual: Pair<String, Long>? = null) {
-            val err = app.querySelector("#formErr") as? HTMLElement
-            when (val res = readForm(f, editingId)) {
-                is FormResult.Err -> err?.textContent = res.message
-                is FormResult.Ok -> {
-                    var entry = res.entry
-                    if (extraActual != null) entry = entry.copy(actuals = entry.actuals + extraActual)
-                    val problems = validate(entry)
-                    if (problems.isNotEmpty()) err?.textContent = problems.joinToString("; ")
-                    else {
-                        val idx = rows.indexOfFirst { it.id == entry.id }
-                        if (idx >= 0) rows[idx] = entry else rows.add(entry)
-                        editingId = entry.id; addExpanded = true
-                        save(); render()
+private fun handleImportFile(app: HTMLElement, input: HTMLInputElement) {
+    val file = input.files?.item(0) ?: return
+    input.value = ""
+    if (file.size.toLong() > MAX_IMPORT_BYTES.toLong()) {
+        window.alert("Файл слишком большой (максимум 10 МБ)")
+        return
+    }
+    val reader = FileReader()
+    reader.onload = {
+        try {
+            val text = reader.result as? String ?: ""
+            val isCsv = pendingImportIsCsv
+            val parsed = try {
+                if (isCsv) entriesFromCsv(text) { i -> genId() + i } else entriesFromJson(text)
+            } catch (e: Throwable) { emptyList() }
+            val blankOrEmptyJson = text.isBlank() || text.trim() == "[]"
+            if (parsed.isEmpty() && !blankOrEmptyJson) {
+                window.alert("Не удалось разобрать файл")
+            } else {
+                val normalized = normalizeIds(parsed) { genId() }
+                val valid = normalized.filter { e -> validate(e).isEmpty() }
+                val rejected = normalized.size - valid.size
+                if (valid.isEmpty() && normalized.isNotEmpty()) {
+                    window.alert("В файле нет корректных строк (отклонено: $rejected)")
+                } else {
+                    val message = "Импортировать строк: ${valid.size} из ${normalized.size}" +
+                        (if (rejected > 0) " (отклонено: $rejected)" else "") +
+                        "?\n\nТекущие данные будут заменены."
+                    if (window.confirm(message)) {
+                        val snapshot = rows.toList()
+                        rows = valid.toMutableList()
+                        if (save()) {
+                            editingId = null
+                            addExpanded = false
+                            render()
+                        } else {
+                            rows = snapshot.toMutableList()
+                            window.alert("Импорт отменён: не удалось сохранить данные")
+                        }
                     }
                 }
             }
+        } catch (e: Throwable) {
+            window.alert("Не удалось обработать файл")
+        }
+        null
+    }
+    reader.readAsText(file)
+}
+
+/** Обработчики навешиваются один раз на #app (делегирование), а не на каждый элемент после render(). */
+private fun bindEvents(app: HTMLElement) {
+    app.addEventListener("change", { ev: Event ->
+        val target = ev.target as? HTMLElement
+        when (target?.id) {
+            "darkToggle" -> {
+                dark = (target as? HTMLInputElement)?.checked ?: false
+                try { localStorage.setItem(DARK_KEY, if (dark) "1" else "0") } catch (e: Throwable) {}
+                applyDark()
+                // Пересчёт и перерисовка не нужны: чекбокс уже отражает состояние.
+            }
+            "fileInput" -> if (target is HTMLInputElement) handleImportFile(app, target)
+        }
+    })
+
+    app.addEventListener("submit", { ev: Event ->
+        val form = ev.target as? HTMLFormElement ?: return@addEventListener
+        if (form.id == "addForm") {
+            ev.preventDefault()
+            applyForm(app, form)
+        }
+    })
+
+    app.addEventListener("click", { ev: Event ->
+        val target = ev.target as? HTMLElement ?: return@addEventListener
+
+        target.closestAttr("data-months")?.let { el ->
+            val n = el.getAttribute("data-months")?.toIntOrNull() ?: return@let
+            months = n; render(); return@addEventListener
+        }
+        target.closestAttr("data-folder-toggle")?.let { el ->
+            val name = el.getAttribute("data-folder-toggle") ?: return@let
+            if (expandedFolders.contains(name)) expandedFolders.remove(name) else expandedFolders.add(name)
+            render(); return@addEventListener
+        }
+        target.closestAttr("data-edit")?.let { el ->
+            val id = el.getAttribute("data-edit") ?: return@let
+            editingId = id; addExpanded = true; render(); return@addEventListener
+        }
+        target.closestAttr("data-up")?.let { el ->
+            val id = el.getAttribute("data-up") ?: return@let
+            rows = moveEntry(rows, id, -1).toMutableList()
+            save(); render(); return@addEventListener
+        }
+        target.closestAttr("data-down")?.let { el ->
+            val id = el.getAttribute("data-down") ?: return@let
+            rows = moveEntry(rows, id, 1).toMutableList()
+            save(); render(); return@addEventListener
+        }
+        target.closestAttr("data-actual-del")?.let { el ->
+            val key = el.getAttribute("data-actual-del") ?: return@let
+            val id = editingId ?: return@let
+            rows = rows.map { if (it.id == id) it.copy(actuals = it.actuals - key) else it }.toMutableList()
+            save(); render(); return@addEventListener
         }
 
-        f.addEventListener("submit", { ev: Event -> ev.preventDefault(); applyForm() })
-        app.querySelector("#addActual")?.addEventListener("click", {
-            val month = (f.elements.namedItem("actualMonth") as? HTMLInputElement)?.value?.trim() ?: ""
-            val amount = (f.elements.namedItem("actualAmount") as? HTMLInputElement)?.value?.trim() ?: ""
-            val ym = YearMonth.parse(month)
-            val cents = parseRubToCents(amount)
-            when {
-                ym == null -> { (app.querySelector("#formErr") as? HTMLElement)?.textContent = "Месяц в формате ГГГГ-ММ" }
-                cents == null -> { (app.querySelector("#formErr") as? HTMLElement)?.textContent = "Некорректная сумма факта" }
-                else -> applyForm(ym.toString() to cents)
-            }
-        })
-        val actualDel = app.querySelectorAll("[data-actual-del]")
-        for (i in 0 until actualDel.length) {
-            val b = actualDel.item(i) as? HTMLElement ?: continue
-            val k = b.getAttribute("data-actual-del") ?: continue
-            b.addEventListener("click", {
+        when (target.closestId()) {
+            "toggleAdd" -> { addExpanded = !addExpanded; if (!addExpanded) editingId = null; render() }
+            "cancelEdit" -> { editingId = null; render() }
+            "deleteEntry" -> {
                 val id = editingId
                 if (id != null) {
-                    rows = rows.map { if (it.id == id) it.copy(actuals = it.actuals - k) else it }.toMutableList()
+                    rows.removeAll { it.id == id }
+                    editingId = null; addExpanded = false
                     save(); render()
                 }
-            })
+            }
+            "addActual" -> {
+                val form = app.querySelector("#addForm") as? HTMLFormElement ?: return@addEventListener
+                val month = (form.elements.namedItem("actualMonth") as? HTMLInputElement)?.value?.trim() ?: ""
+                val amount = (form.elements.namedItem("actualAmount") as? HTMLInputElement)?.value?.trim() ?: ""
+                val ym = YearMonth.parse(month)
+                val cents = parseRubToCents(amount)
+                when {
+                    ym == null -> { (app.querySelector("#formErr") as? HTMLElement)?.textContent = "Месяц в формате ГГГГ-ММ" }
+                    cents == null -> { (app.querySelector("#formErr") as? HTMLElement)?.textContent = "Некорректная сумма факта" }
+                    else -> applyForm(app, form, ym.toString() to cents)
+                }
+            }
+            "exportJson" -> download("moneystat.json", entriesToJson(rows), "application/json")
+            "exportCsv" -> download("moneystat.csv", entriesToCsv(rows), "text/csv")
+            "importJson" -> {
+                pendingImportIsCsv = false
+                (app.querySelector("#fileInput") as? HTMLInputElement)?.click()
+            }
+            "importCsv" -> {
+                pendingImportIsCsv = true
+                (app.querySelector("#fileInput") as? HTMLInputElement)?.click()
+            }
+            "aboutBtn" -> window.alert(
+                "MoneyStat $WEB_VERSION (Web)\n\nУчёт финансов: доходы/расходы, периодичность, вклад/проценты, итого + прогноз.\n" +
+                    "Данные хранятся локально; импорт/экспорт JSON/CSV.\n\n" +
+                    "Разработчик: Лявин Роман\nПочта: $CONTACT_EMAIL\nПоддержать: $SUPPORT_URL\n$REPO_URL"
+            )
+            "supportBtn" -> window.open(SUPPORT_URL, "_blank", "noopener,noreferrer")
+            "bugBtn" -> {
+                val title = "поделиться багом: MoneyStat Web $WEB_VERSION"
+                val body = buildString {
+                    appendLine("**Версия**: MoneyStat Web $WEB_VERSION")
+                    appendLine("**Платформа**: Web (Kotlin/JS)")
+                    appendLine("**Браузер**: ${window.navigator.userAgent}")
+                    appendLine(); appendLine("**Опишите проблему**:"); appendLine(); appendLine("**Шаги воспроизведения**:"); appendLine("1. ")
+                }
+                val url = "$REPO_URL/issues/new?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body)
+                window.open(url, "_blank", "noopener,noreferrer")
+            }
         }
-    }
-
-    app.querySelector("#exportJson")?.addEventListener("click", { download("moneystat.json", entriesToJson(rows), "application/json") })
-    app.querySelector("#exportCsv")?.addEventListener("click", { download("moneystat.csv", entriesToCsv(rows), "text/csv") })
-
-    val fileInput = app.querySelector("#fileInput") as? HTMLInputElement
-    app.querySelector("#importJson")?.addEventListener("click", { pendingImportIsCsv = false; fileInput?.click() })
-    app.querySelector("#importCsv")?.addEventListener("click", { pendingImportIsCsv = true; fileInput?.click() })
-
-    fileInput?.addEventListener("change", { ev: Event ->
-        val input = ev.target as? HTMLInputElement ?: return@addEventListener
-        val file = input.files?.item(0) ?: return@addEventListener
-        val reader = FileReader()
-        reader.onload = {
-            val text = reader.result as? String ?: ""
-            val parsed = if (pendingImportIsCsv) entriesFromCsv(text) { i -> genId() + i } else entriesFromJson(text)
-            val valid = parsed.filter { e -> validate(e).isEmpty() }
-            if (valid.isNotEmpty()) { rows = valid.toMutableList(); save(); render() } else window.alert("Не удалось разобрать файл")
-            null
-        }
-        reader.readAsText(file); input.value = ""
     })
 }
 
@@ -346,7 +463,10 @@ private fun download(filename: String, content: String, mime: String) {
 // -------------------- утилиты --------------------
 
 private var idCounter = 0
-private fun genId(): String = "r" + Date().getTime().toLong().toString(36) + (idCounter++).toString(36)
+private fun genId(): String {
+    val random = kotlin.random.Random.nextInt(0, Int.MAX_VALUE).toString(36)
+    return "r" + Date().getTime().toLong().toString(36) + (idCounter++).toString(36) + random
+}
 private fun num(d: Double): String { val r = kotlin.math.round(d * 100) / 100.0; return r.toString() }
 private fun pad(n: Int): String = if (n < 10) "0$n" else n.toString()
 private fun escapeHtml(s: String): String =
@@ -356,7 +476,7 @@ private fun escapeHtml(s: String): String =
 // Сервис
 // ---------------------------------------------------------------------------
 
-const val WEB_VERSION = "1.8.3"
+const val WEB_VERSION = "1.8.4"
 const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
 const val WEB_URL = "https://romanlyavin.github.io/MoneyStat/"
 const val SUPPORT_URL = "https://t.tb.ru/pm_short/AOdA22MAdsS"
@@ -376,28 +496,6 @@ private fun serviceCardHtml(): String {
     sb.append("<a class='secondary linkbtn' href='$REPO_URL' target='_blank' rel='noopener'>Репозиторий на GitHub</a>")
     sb.append("</div><div id='serviceMsg' class='muted'></div></div>")
     return sb.toString()
-}
-
-private fun wireService(app: HTMLElement) {
-    app.querySelector("#aboutBtn")?.addEventListener("click", {
-        window.alert(
-            "MoneyStat $WEB_VERSION (Web)\n\nУчёт финансов: доходы/расходы, периодичность, вклад/проценты, итого + прогноз.\n" +
-                "Данные хранятся локально; импорт/экспорт JSON/CSV.\n\n" +
-                "Разработчик: Лявин Роман\nПочта: $CONTACT_EMAIL\nПоддержать: $SUPPORT_URL\n$REPO_URL"
-        )
-    })
-    app.querySelector("#supportBtn")?.addEventListener("click", { window.open(SUPPORT_URL, "_blank", "noopener,noreferrer") })
-    app.querySelector("#bugBtn")?.addEventListener("click", {
-        val title = "поделиться багом: MoneyStat Web $WEB_VERSION"
-        val body = buildString {
-            appendLine("**Версия**: MoneyStat Web $WEB_VERSION")
-            appendLine("**Платформа**: Web (Kotlin/JS)")
-            appendLine("**Браузер**: ${window.navigator.userAgent}")
-            appendLine(); appendLine("**Опишите проблему**:"); appendLine(); appendLine("**Шаги воспроизведения**:"); appendLine("1. ")
-        }
-        val url = "$REPO_URL/issues/new?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body)
-        window.open(url, "_blank", "noopener,noreferrer")
-    })
 }
 
 private external fun encodeURIComponent(s: String): String

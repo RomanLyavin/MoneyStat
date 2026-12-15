@@ -21,6 +21,8 @@ fun JsonValue.boolOrNull(): Boolean? = (this as? JsonBool)?.value
 
 object Json {
 
+    const val MAX_DEPTH = 64
+
     fun escape(s: String): String {
         val sb = StringBuilder(s.length + 8)
         for (c in s) {
@@ -49,6 +51,7 @@ object Json {
 
     private class Parser(val s: String) {
         var pos = 0
+        var depth = 0
 
         fun skipWs() { while (pos < s.length && s[pos].isWhitespace()) pos++ }
 
@@ -72,40 +75,52 @@ object Json {
         }
 
         private fun parseObject(): JsonValue? {
-            pos++
-            val map = LinkedHashMap<String, JsonValue>()
-            skipWs()
-            if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
-            while (pos < s.length) {
-                skipWs()
-                val key = parseString() ?: return null
-                skipWs()
-                if (pos >= s.length || s[pos] != ':') return null
+            if (depth >= MAX_DEPTH) return null
+            depth++
+            try {
                 pos++
-                val value = parseValue() ?: return null
-                map[key] = value
+                val map = LinkedHashMap<String, JsonValue>()
                 skipWs()
-                if (pos < s.length && s[pos] == ',') { pos++; continue }
                 if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
+                while (pos < s.length) {
+                    skipWs()
+                    val key = parseString() ?: return null
+                    skipWs()
+                    if (pos >= s.length || s[pos] != ':') return null
+                    pos++
+                    val value = parseValue() ?: return null
+                    map[key] = value
+                    skipWs()
+                    if (pos < s.length && s[pos] == ',') { pos++; continue }
+                    if (pos < s.length && s[pos] == '}') { pos++; return JsonObject(map) }
+                    return null
+                }
                 return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseArray(): JsonValue? {
-            pos++
-            val list = ArrayList<JsonValue>()
-            skipWs()
-            if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
-            while (pos < s.length) {
-                val value = parseValue() ?: return null
-                list.add(value)
+            if (depth >= MAX_DEPTH) return null
+            depth++
+            try {
+                pos++
+                val list = ArrayList<JsonValue>()
                 skipWs()
-                if (pos < s.length && s[pos] == ',') { pos++; continue }
                 if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
+                while (pos < s.length) {
+                    val value = parseValue() ?: return null
+                    list.add(value)
+                    skipWs()
+                    if (pos < s.length && s[pos] == ',') { pos++; continue }
+                    if (pos < s.length && s[pos] == ']') { pos++; return JsonArray(list) }
+                    return null
+                }
                 return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseString(): String? {

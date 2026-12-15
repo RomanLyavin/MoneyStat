@@ -152,7 +152,7 @@ async function github(path, token, init = {}, allowNotFound = false) {
   const headers = new Headers(init.headers || {});
   headers.set('Accept', 'application/vnd.github+json');
   headers.set('X-GitHub-Api-Version', '2022-11-28');
-  headers.set('User-Agent', 'TrackFix-Bug-Report');
+  headers.set('User-Agent', 'MoneyStat-Bug-Report');
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const options = { ...init, headers };
   if (init.body && typeof init.body === 'object' && !(init.body instanceof FormData)) {
@@ -190,13 +190,8 @@ export async function installationToken(env) {
     return data.token;
   } catch (error) {
     if (error instanceof HttpError && /401/.test(error.message)) {
-      const appId = String(env.GITHUB_APP_ID || '');
-      const derPrefix = await privateKeyFingerprint(env).catch(() => 'unavailable');
-      const publicFingerprint = await publicKeyFingerprintBase64(env).catch(() => 'unavailable');
-      throw new HttpError(
-        502,
-        `${error.message} JWT issuer="${jwtIssuer(env)}", App ID="${appId}", key SHA-256 prefix=${derPrefix}, key SHA256="${publicFingerprint}"`
-      );
+      // Внутренние детали (issuer, App ID, отпечатки ключа) не отдаём наружу.
+      throw new HttpError(502, 'GitHub authentication failed');
     }
     throw error;
   }
@@ -204,7 +199,7 @@ export async function installationToken(env) {
 
 function repository(env) {
   const owner = String(env.GITHUB_OWNER || 'RomanLyavin');
-  const repo = String(env.GITHUB_REPO || 'TrackFix');
+  const repo = String(env.GITHUB_REPO || 'MoneyStat');
   return {
     owner,
     repo,
@@ -257,7 +252,12 @@ export async function updateIssueBody(token, env, number, body) {
   });
 }
 
-export async function commitAttachments(token, env, issueNumber, files) {
+function isConflictError(error) {
+  if (!(error instanceof HttpError)) return false;
+  return /GitHub API (409|422)/.test(error.message);
+}
+
+async function commitAttachmentsOnce(token, env, issueNumber, files) {
   const meta = repository(env);
   const base = await ensureBranch(token, env, meta);
   const tree = [];
@@ -289,4 +289,18 @@ export async function commitAttachments(token, env, issueNumber, files) {
     body: { sha: commit.sha, force: false }
   });
   return links;
+}
+
+export async function commitAttachments(token, env, issueNumber, files) {
+  // При одновременных отчётах ветка может обновиться между чтением и записью — повторяем попытку.
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await commitAttachmentsOnce(token, env, issueNumber, files);
+    } catch (error) {
+      lastError = error;
+      if (!isConflictError(error)) throw error;
+    }
+  }
+  throw lastError;
 }

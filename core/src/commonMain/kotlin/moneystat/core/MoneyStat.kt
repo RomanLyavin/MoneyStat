@@ -184,7 +184,7 @@ data class SimpleDate(val year: Int, val month: Int, val day: Int) : Comparable<
     companion object {
         fun parse(s: String): SimpleDate? {
             val t = s.trim()
-            if (t.length < 10) return null
+            if (t.length != 10) return null
             val y = t.substring(0, 4).toIntOrNull() ?: return null
             if (t[4] != '-') return null
             val m = t.substring(5, 7).toIntOrNull() ?: return null
@@ -234,7 +234,7 @@ data class YearMonth(val year: Int, val month: Int) : Comparable<YearMonth> {
     companion object {
         fun parse(s: String): YearMonth? {
             val t = s.trim()
-            if (t.length < 7) return null
+            if (t.length != 7) return null
             val y = t.substring(0, 4).toIntOrNull() ?: return null
             if (t[4] != '-') return null
             val m = t.substring(5, 7).toIntOrNull() ?: return null
@@ -346,6 +346,7 @@ fun roundCents(x: Double): Long = round(x).toLong()
 
 /** Форматирование копеек в строку "1 234,56 ₽". */
 fun formatRub(cents: Long): String {
+    if (cents == Long.MIN_VALUE) return "-92 233 720 368 547 758,08 ₽"
     val neg = cents < 0
     val abs = if (neg) -cents else cents
     val rubles = abs / 100
@@ -381,9 +382,11 @@ fun parseRubToCents(s: String): Long? {
     if (intPart.any { !it.isDigit() }) return null
     val fracRaw = if (parts.size > 1) parts[1] else ""
     if (fracRaw.any { !it.isDigit() }) return null
+    if (fracRaw.length > 2) return null
     val frac2 = (fracRaw + "00").substring(0, 2)
     val rubles = intPart.toLongOrNull() ?: return null
     val kop = frac2.toLongOrNull() ?: return null
+    if (rubles > (Long.MAX_VALUE - kop) / 100L) return null
     var cents = rubles * 100 + kop
     if (neg) cents = -cents
     return cents
@@ -433,15 +436,31 @@ fun contributionCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Lo
 
 /** Капитал (тело) этой строки, присутствующий в месяце [m] ДО начисления процентов. Положительное число. */
 fun principalCentsInMonth(row: Entry, m: YearMonth, reference: YearMonth): Long {
-    var principal = 0L
-    var cur = startMonthOf(row, reference)
-    var guard = 0
-    while (cur <= m && guard < 100000) {
-        principal += contributionCentsInMonth(row, cur, reference)
-        cur = cur.plusMonths(1)
-        guard++
+    val start = startMonthOf(row, reference)
+    if (m < start) return 0L
+    if (row.hasPercent) {
+        // Тело вклада/кредита добавляется один раз в месяц начала и не повторяется.
+        val end = endMonth(row)
+        if (end != null && start > end) return 0L
+        return effectiveAmountCents(row, start)
     }
-    return principal
+    return when (row.periodicity) {
+        Periodicity.ONE_TIME -> effectiveAmountCents(row, start)
+        Periodicity.MONTHLY -> {
+            // Сумма за start..m: плановая * число месяцев + поправки по фактическим суммам.
+            val count = monthsBetween(start, m) + 1L
+            var total = row.amountCents * count
+            if (row.actuals.isNotEmpty()) {
+                for ((key, value) in row.actuals) {
+                    val ym = YearMonth.parse(key) ?: continue
+                    if (key == ym.toString() && ym >= start && ym <= m) {
+                        total += value - row.amountCents
+                    }
+                }
+            }
+            total
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -667,10 +686,27 @@ data class MonthBalance(val flow: MonthFlow, val endBalanceCents: Long)
 /** Сетка месяцев [from..to] с «Остатком» на конец каждого месяца. */
 fun monthlyBalances(rows: List<Entry>, from: YearMonth, to: YearMonth, reference: YearMonth): List<MonthBalance> {
     val out = ArrayList<MonthBalance>()
+    if (from > to) return out
+    // Накопительный баланс считается один раз за проход, без повторного пересчёта с начала.
+    var balance = 0L
+    val first = firstMonth(rows, reference)
+    if (first != null) {
+        if (first < from) {
+            var cur: YearMonth = first
+            var guard = 0
+            while (cur < from && guard < 100000) {
+                balance += balanceMonthFlow(rows, cur, reference).netCents
+                cur = cur.plusMonths(1)
+                guard++
+            }
+        }
+    }
     var cur = from
     var guard = 0
     while (cur <= to && guard < 100000) {
-        out.add(MonthBalance(monthFlow(rows, cur, reference), balanceAtEndCents(rows, cur, reference)))
+        val flow = monthFlow(rows, cur, reference)
+        balance += balanceMonthFlow(rows, cur, reference).netCents
+        out.add(MonthBalance(flow, balance))
         cur = cur.plusMonths(1)
         guard++
     }
@@ -743,7 +779,12 @@ fun validate(row: Entry): List<String> {
     if (row.actuals.values.any { it < 0L }) errors.add("actuals: фактические суммы не могут быть отрицательными")
     if (row.periodicity == Periodicity.ONE_TIME && row.startDate == null) errors.add("startDate: для разовой строки нужна дата")
     if (row.hasPercent) {
-        if (row.annualRatePercent < 0.0) errors.add("annualRatePercent: годовые проценты не могут быть отрицательными")
+        if (!row.annualRatePercent.isFinite()) {
+            errors.add("annualRatePercent: ставка должна быть конечным числом")
+        } else {
+            if (row.annualRatePercent < 0.0) errors.add("annualRatePercent: годовые проценты не могут быть отрицательными")
+            if (row.annualRatePercent > 10_000.0) errors.add("annualRatePercent: слишком большая ставка")
+        }
         if (row.startDate == null && row.periodicity == Periodicity.ONE_TIME) errors.add("startDate: для процентов нужна дата начала")
         // дата окончания, если задана, не раньше даты начала
         if (row.endDate != null && row.startDate != null && row.endDate < row.startDate) {
@@ -764,8 +805,36 @@ fun validate(row: Entry): List<String> {
 
 fun validateAll(rows: List<Entry>): Map<String, List<String>> {
     val out = LinkedHashMap<String, List<String>>()
-    for (row in rows) { val e = validate(row); if (e.isNotEmpty()) out[row.id] = e }
+    val counts = HashMap<String, Int>()
+    for (row in rows) counts[row.id] = (counts[row.id] ?: 0) + 1
+    for (row in rows) {
+        val e = validate(row).toMutableList()
+        if (row.id.isBlank()) e.add("id: не заполнен идентификатор")
+        else if ((counts[row.id] ?: 0) > 1) e.add("id: дублируется идентификатор")
+        if (e.isNotEmpty()) {
+            val existing = out[row.id] ?: emptyList()
+            out[row.id] = (existing + e).distinct()
+        }
+    }
     return out
+}
+
+/** Заменяет пустые и повторяющиеся идентификаторы новыми значениями, сохраняя порядок строк. */
+fun normalizeIds(rows: List<Entry>, newId: () -> String): List<Entry> {
+    val seen = HashSet<String>()
+    return rows.map { row ->
+        if (row.id.isNotBlank() && seen.add(row.id)) {
+            row
+        } else {
+            var candidate = newId()
+            var attempts = 0
+            while (candidate.isBlank() || !seen.add(candidate)) {
+                candidate = newId()
+                if (++attempts > 1000) break
+            }
+            row.copy(id = candidate)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

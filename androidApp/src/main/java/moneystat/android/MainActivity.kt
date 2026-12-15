@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moneystat.android.update.*
 import moneystat.core.*
-import java.io.BufferedReader
+import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,28 +54,76 @@ class MainActivity : ComponentActivity() {
 fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolean) -> Unit) {
     val rows by vm.rows.collectAsState()
     val reference by vm.reference.collectAsState()
+    val loaded by vm.loaded.collectAsState()
+    val message by vm.message.collectAsState()
     val ctx = LocalContext.current
 
-    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingImportCsv by remember { mutableStateOf(false) }
+    var importPreview by remember { mutableStateOf<MoneyStatViewModel.ImportPreview?>(null) }
     var months by remember { mutableStateOf(3) }
     var addExpanded by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Entry?>(null) }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
-        val data = pendingExport
-        if (uri != null && data != null) { try { ctx.contentResolver.openOutputStream(uri)?.use { it.write(data.second.toByteArray()) } } catch (e: Throwable) {} }
-        pendingExport = null
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) { try {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { ins -> BufferedReader(ins.reader()).readText() } ?: ""
-            if (pendingImportCsv) vm.importCsv(text) else vm.importJson(text)
-        } catch (e: Throwable) {} }
+    LaunchedEffect(message) {
+        val text = message
+        if (text != null) {
+            Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+            vm.consumeMessage()
+        }
     }
 
-    val totals = vm.currentTotals
-    val forecast = vm.forecastNextMonth
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
+        val pending = vm.pendingExport()
+        if (uri != null && pending != null) {
+            try {
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(pending.third.toByteArray(Charsets.UTF_8)) }
+                    ?: Toast.makeText(ctx, "Не удалось открыть файл для записи", Toast.LENGTH_LONG).show()
+            } catch (e: Throwable) {
+                Toast.makeText(ctx, "Ошибка экспорта: ${e.message ?: "не удалось записать файл"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_IMPORT_BYTES) }
+                if (bytes == null) {
+                    Toast.makeText(ctx, "Не удалось прочитать файл", Toast.LENGTH_LONG).show()
+                } else {
+                    val text = bytes.toString(Charsets.UTF_8)
+                    val preview = vm.prepareImport(text, vm.pendingImportIsCsv)
+                    if (preview == null) Toast.makeText(ctx, "Не удалось разобрать файл", Toast.LENGTH_LONG).show()
+                    else importPreview = preview
+                }
+            } catch (e: Throwable) {
+                Toast.makeText(ctx, e.message ?: "Ошибка чтения файла", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val totals = remember(rows, reference) { vm.currentTotals }
+    val forecast = remember(rows, reference) { vm.forecastNextMonth }
+    val schedule = remember(rows, reference, months) { vm.monthBalances(months) }
+
+    if (importPreview != null) {
+        val preview = importPreview!!
+        AlertDialog(
+            onDismissRequest = { importPreview = null },
+            title = { Text("Импорт данных") },
+            text = {
+                Text(
+                    "Будет импортировано строк: ${preview.rows.size} из ${preview.total}" +
+                        (if (preview.rejected > 0) " (отклонено: ${preview.rejected})" else "") +
+                        ".\n\nТекущие данные будут заменены."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { vm.applyImport(preview); importPreview = null }) { Text("Импортировать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { importPreview = null }) { Text("Отмена") }
+            }
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -102,8 +153,13 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
 
         Spacer(Modifier.height(12.dp))
 
+        if (!loaded) {
+            Text("Загрузка…", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+        }
+
         // (2) Движение по месяцам
-        MonthScheduleCard(vm.monthBalances(months), months, forecast, reference.plusMonths(1)) { months = it }
+        MonthScheduleCard(schedule, months, forecast, reference.plusMonths(1)) { months = it }
 
         Spacer(Modifier.height(12.dp))
 
@@ -160,7 +216,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                                     g.children.forEach { child -> FolderBlock(child, level + 1) }
                                     g.rows.forEach { r ->
                                         EntryCard(
-                                            r = r, interest = vm.interestFor(r),
+                                            r = r, interest = monthlyInterestCents(r, reference, reference),
                                             onEdit = { editing = r; addExpanded = true },
                                             onUp = { vm.move(r.id, -1) },
                                             onDown = { vm.move(r.id, 1) }
@@ -178,13 +234,23 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { pendingExport = "application/json" to vm.exportJson(); exportLauncher.launch("moneystat.json") }, modifier = Modifier.weight(1f)) { Text("Экспорт JSON", maxLines = 1) }
-                    Button(onClick = { pendingExport = "text/csv" to vm.exportCsv(); exportLauncher.launch("moneystat.csv") }, modifier = Modifier.weight(1f)) { Text("Экспорт CSV", maxLines = 1) }
+                    Button(onClick = {
+                        vm.pendingExportName = "moneystat.json"
+                        vm.pendingExportMime = "application/json"
+                        vm.pendingExportData = vm.exportJson()
+                        exportLauncher.launch("moneystat.json")
+                    }, modifier = Modifier.weight(1f)) { Text("Экспорт JSON", maxLines = 1) }
+                    Button(onClick = {
+                        vm.pendingExportName = "moneystat.csv"
+                        vm.pendingExportMime = "text/csv"
+                        vm.pendingExportData = vm.exportCsv()
+                        exportLauncher.launch("moneystat.csv")
+                    }, modifier = Modifier.weight(1f)) { Text("Экспорт CSV", maxLines = 1) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { pendingImportCsv = false; importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт JSON", maxLines = 1) }
-                    Button(onClick = { pendingImportCsv = true; importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт CSV", maxLines = 1) }
+                    Button(onClick = { vm.pendingImportIsCsv = false; importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт JSON", maxLines = 1) }
+                    Button(onClick = { vm.pendingImportIsCsv = true; importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Импорт CSV", maxLines = 1) }
                 }
             }
         }
@@ -316,22 +382,25 @@ fun AddEntryForm(
     onCancel: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
-    var kindName by remember(existing) { mutableStateOf(existing?.kind?.name ?: "INCOME") }
-    var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
-    var folder by remember(existing) { mutableStateOf(existing?.folder ?: "") }
-    var amount by remember(existing) { mutableStateOf(existing?.amountCents?.let { centsToRubString(it).replace('.', ',') } ?: "") }
-    var periodicityName by remember(existing) { mutableStateOf(existing?.periodicity?.name ?: "MONTHLY") }
-    var startDate by remember(existing) { mutableStateOf(existing?.startDate) }
-    var hasPercent by remember(existing) { mutableStateOf(existing?.hasPercent ?: false) }
-    var rate by remember(existing) { mutableStateOf(existing?.annualRatePercent?.let { numStr(it) } ?: "") }
-    var accrualName by remember(existing) { mutableStateOf(existing?.accrualMode?.name ?: "MONTHLY") }
-    var endDate by remember(existing) { mutableStateOf(existing?.endDate) }
-    var amountMode by remember(existing) { mutableStateOf(existing?.amountMode ?: AmountMode.PLANNED) }
-    var actuals by remember(existing) { mutableStateOf(existing?.actuals ?: emptyMap()) }
+    val formKey = existing?.id ?: "new"
+    var kindName by rememberSaveable(formKey) { mutableStateOf(existing?.kind?.name ?: "INCOME") }
+    var name by rememberSaveable(formKey) { mutableStateOf(existing?.name ?: "") }
+    var folder by rememberSaveable(formKey) { mutableStateOf(existing?.folder ?: "") }
+    var amount by rememberSaveable(formKey) { mutableStateOf(existing?.amountCents?.let { centsToRubString(it).replace('.', ',') } ?: "") }
+    var periodicityName by rememberSaveable(formKey) { mutableStateOf(existing?.periodicity?.name ?: "MONTHLY") }
+    var startEpoch by rememberSaveable(formKey) { mutableStateOf(existing?.startDate?.toEpochDay() ?: Long.MIN_VALUE) }
+    var hasPercent by rememberSaveable(formKey) { mutableStateOf(existing?.hasPercent ?: false) }
+    var rate by rememberSaveable(formKey) { mutableStateOf(existing?.annualRatePercent?.let { numStr(it) } ?: "") }
+    var accrualName by rememberSaveable(formKey) { mutableStateOf(existing?.accrualMode?.name ?: "MONTHLY") }
+    var endEpoch by rememberSaveable(formKey) { mutableStateOf(existing?.endDate?.toEpochDay() ?: Long.MIN_VALUE) }
+    var actualsCsv by rememberSaveable(formKey) { mutableStateOf(existing?.actuals?.let { actualsToCsv(it) } ?: "") }
+    val actuals: Map<String, Long> = remember(actualsCsv) { actualsFromCsv(actualsCsv) }
     val initialActual = existing?.actuals?.entries?.maxByOrNull { it.key }
-    var actualMonth by remember(existing) { mutableStateOf(initialActual?.key ?: SimpleDate.today().toString().take(7)) }
-    var actualAmount by remember(existing) { mutableStateOf(initialActual?.value?.let { centsToRubString(it) } ?: "") }
-    var error by remember { mutableStateOf("") }
+    var actualMonth by rememberSaveable(formKey) { mutableStateOf(initialActual?.key ?: SimpleDate.today().toString().take(7)) }
+    var actualAmount by rememberSaveable(formKey) { mutableStateOf(initialActual?.value?.let { centsToRubString(it) } ?: "") }
+    var error by rememberSaveable(formKey) { mutableStateOf("") }
+    val startDate = if (startEpoch == Long.MIN_VALUE) null else SimpleDate.fromEpochDay(startEpoch)
+    val endDate = if (endEpoch == Long.MIN_VALUE) null else SimpleDate.fromEpochDay(endEpoch)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -347,7 +416,7 @@ fun AddEntryForm(
         DateField(
             label = if (periodicityName == "ONE_TIME") "Дата" else "Дата начала",
             value = startDate,
-            onChange = { startDate = it }
+            onChange = { startEpoch = it?.toEpochDay() ?: Long.MIN_VALUE }
         )
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,7 +431,7 @@ fun AddEntryForm(
                 FilterChip(selected = accrualName == "DAILY", onClick = { accrualName = "DAILY" }, label = { Text("Ежедневно", maxLines = 1) })
                 FilterChip(selected = accrualName == "AT_END", onClick = { accrualName = "AT_END" }, label = { Text("В конце срока", maxLines = 1) })
             }
-            DateField(label = "Дата окончания", value = endDate, onChange = { endDate = it }, hint = "бессрочно")
+            DateField(label = "Дата окончания", value = endDate, onChange = { endEpoch = it?.toEpochDay() ?: Long.MIN_VALUE }, hint = "бессрочно")
             if (accrualName == "AT_END") {
                 Text("«В конце срока» работает при заданной дате окончания; бессрочный → помесячно.", style = MaterialTheme.typography.bodySmall)
             }
@@ -382,13 +451,13 @@ fun AddEntryForm(
             when {
                 ym == null -> error = "Месяц в формате ГГГГ-ММ"
                 cents == null -> error = "Некорректная сумма факта"
-                else -> { actuals = actuals + (ym.toString() to cents); actualMonth = ym.toString(); actualAmount = ""; error = "" }
+                else -> { actualsCsv = actualsToCsv(actuals + (ym.toString() to cents)); actualMonth = ym.toString(); actualAmount = ""; error = "" }
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Записать факт") }
         for ((k, v) in actuals.toSortedMap()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("$k: ${formatRub(v)}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                TextButton(onClick = { actuals = actuals - k }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("×") }
+                TextButton(onClick = { actualsCsv = actualsToCsv(actuals - k) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("×") }
             }
         }
         Text("Если факт указан — берётся он, иначе плановая сумма.", style = MaterialTheme.typography.bodySmall)
@@ -439,6 +508,23 @@ fun accrualLabel(m: AccrualMode): String = when (m) {
 }
 
 fun pad2(n: Int): String = if (n < 10) "0$n" else n.toString()
+
+private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+
+/** Читает не более [limit] байт; при превышении бросает исключение. */
+private fun readLimited(input: InputStream, limit: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count <= 0) break
+        total += count
+        if (total > limit) throw IllegalArgumentException("Файл слишком большой (максимум 10 МБ)")
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
 
 private fun numStr(d: Double): String {
     val r = kotlin.math.round(d * 100.0) / 100.0

@@ -53,6 +53,15 @@ class UpdateViewModel : ViewModel() {
             )
             return
         }
+        val checksumUrl = release.sha256Url
+        if (checksumUrl == null) {
+            _state.value = UpdateState.Error(
+                title = "Нет контрольной суммы",
+                message = "В релизе нет файла .sha256 для проверки APK. Обновление отклонено.",
+                retry = UpdateState.Retry.Check
+            )
+            return
+        }
         lastRetry = UpdateState.Retry.Download(release)
         _state.value = UpdateState.Downloading(release.version, 0)
         val appContext = context.applicationContext
@@ -64,13 +73,38 @@ class UpdateViewModel : ViewModel() {
                         _state.value = UpdateState.Downloading(release.version, percent)
                     }
                 }
-                // сверка подписи до установки
+                val checksumOk = withContext(Dispatchers.IO) {
+                    val expected = GitHubUpdate.fetchChecksum(checksumUrl, currentVersion)
+                    val actual = GitHubUpdate.sha256(file)
+                    expected == actual
+                }
+                if (!checksumOk) {
+                    file.delete()
+                    _state.value = UpdateState.Error(
+                        title = "Контрольная сумма не совпадает",
+                        message = "Скачанный APK повреждён или подменён. Обновление отклонено.",
+                        retry = UpdateState.Retry.Download(release)
+                    )
+                    return@launch
+                }
+                // сверка подписи и versionCode до установки
                 if (!ApkVerifier.isSameApp(appContext, file)) {
                     file.delete()
                     _state.value = UpdateState.Error(
                         title = "Подпись не совпадает",
                         message = "Скачанный APK подписан не тем же ключом. Обновление отклонено.",
                         retry = UpdateState.Retry.Download(release)
+                    )
+                    return@launch
+                }
+                val newCode = ApkVerifier.versionCode(appContext, file)
+                val installedCode = ApkVerifier.installedVersionCode(appContext)
+                if (newCode == null || installedCode == null || newCode <= installedCode) {
+                    file.delete()
+                    _state.value = UpdateState.Error(
+                        title = "Недопустимая версия",
+                        message = "Версия скачанного APK не новее установленной. Обновление отклонено.",
+                        retry = UpdateState.Retry.Check
                     )
                     return@launch
                 }

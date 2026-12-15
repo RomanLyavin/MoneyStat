@@ -536,4 +536,76 @@ class MoneyStatTest {
         // на начало января: 0
         assertEquals(0, balanceAtStartCents(rows, YearMonth(2026, 1)))
     }
+
+    @Test
+    fun strictDateAndMonthParsing_rejectsTrailingGarbage() {
+        assertNull(SimpleDate.parse("2026-12-15xyz"))
+        assertNull(SimpleDate.parse("2026-12-1"))
+        assertNull(YearMonth.parse("2026-12-01"))
+        assertNull(YearMonth.parse("2026-12x"))
+        assertEquals(SimpleDate(2026, 12, 15), SimpleDate.parse("2026-12-15"))
+        assertEquals(YearMonth(2026, 12), YearMonth.parse("2026-12"))
+    }
+
+    @Test
+    fun parseRub_rejectsTooManyFractionDigitsAndOverflow() {
+        assertNull(parseRubToCents("1.234"))
+        assertNull(parseRubToCents("1,999"))
+        assertEquals(100, parseRubToCents("1.0"))
+        assertNull(parseRubToCents("9223372036854775807"))
+    }
+
+    @Test
+    fun json_deepNesting_returnsEmptyWithoutCrash() {
+        val deep = "[".repeat(5000) + "]".repeat(5000)
+        assertTrue(entriesFromJson(deep).isEmpty())
+        assertNull(Json.parse(deep))
+    }
+
+    @Test
+    fun validation_rejectsNonFiniteRate() {
+        val bad = percent("x", Kind.INCOME, "Вклад", 100_000, Double.POSITIVE_INFINITY, AccrualMode.MONTHLY, SimpleDate(2026, 1, 1), null)
+        assertTrue(validate(bad).any { it.startsWith("annualRatePercent") })
+        val nan = bad.copy(annualRatePercent = Double.NaN)
+        assertTrue(validate(nan).any { it.startsWith("annualRatePercent") })
+    }
+
+    @Test
+    fun validateAll_flagsDuplicateIds_andNormalizeIds_fixesThem() {
+        val rows = listOf(income(id = "same", name = "A"), income(id = "same", name = "B"), income(id = "", name = "C"))
+        val errors = validateAll(rows)
+        assertTrue(errors["same"]?.any { it.startsWith("id") } == true)
+        assertTrue(errors[""]?.any { it.startsWith("id") } == true)
+        var counter = 0
+        val fixed = normalizeIds(rows) { "new${counter++}" }
+        assertEquals(3, fixed.map { it.id }.toSet().size)
+        assertEquals(listOf("A", "B", "C"), fixed.map { it.name })
+        assertTrue(validateAll(fixed).isEmpty())
+    }
+
+    @Test
+    fun principalCentsInMonth_withActuals_matchesMonthlyOverride() {
+        val row = income(id = "s", amountCents = 10_000, startDate = SimpleDate(2026, 1, 1))
+            .copy(actuals = mapOf("2026-02" to 20_000L, "2026-12" to 5_000L, "bad" to 1L))
+        // янв 10000 + фев 20000 + мар..ноя 9*10000 = 120000
+        assertEquals(120_000, principalCentsInMonth(row, YearMonth(2026, 11), ref))
+        assertEquals(125_000, principalCentsInMonth(row, YearMonth(2026, 12), ref))
+        assertEquals(0, principalCentsInMonth(row, YearMonth(2025, 12), ref))
+    }
+
+    @Test
+    fun monthlyBalances_matchesExplicitBalanceAtEnd_forEveryMonth() {
+        val rows = listOf(
+            percent("d", Kind.INCOME, "Вклад", 100_000_000, 14.7, AccrualMode.MONTHLY, SimpleDate(2026, 11, 26), null, periodicity = Periodicity.MONTHLY),
+            expense(id = "e1", name = "Расход", amountCents = 1_000_000, startDate = SimpleDate(2026, 12, 1))
+        )
+        val list = monthlyBalances(rows, YearMonth(2026, 12), YearMonth(2027, 3), YearMonth(2026, 12))
+        assertEquals(4, list.size)
+        val from = YearMonth(2026, 12)
+        for ((i, item) in list.withIndex()) {
+            val m = from.plusMonths(i)
+            assertEquals(balanceAtEndCents(rows, m, YearMonth(2026, 12)), item.endBalanceCents, "month $m")
+            assertEquals(monthFlow(rows, m, YearMonth(2026, 12)), item.flow, "flow $m")
+        }
+    }
 }

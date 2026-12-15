@@ -1,29 +1,33 @@
 package moneystat.android.update
 
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * The latest stable GitHub release with an Android APK asset.
  * [apkUrl] is the GitHub asset API URL, or null when the release has no
- * `.apk` attachment.
+ * `.apk` attachment. [sha256Url] points to the published `.sha256` checksum.
  */
 data class GitHubRelease(
     val tag: String,
     val version: String,
     val apkUrl: String?,
     val apkName: String?,
-    val apkSize: Long
+    val apkSize: Long,
+    val sha256Url: String? = null
 )
 
 /**
- * Reads the latest release from the public «Онлайн челленджи» GitHub
- * repository and downloads its APK. No token is needed: the repository is
- * public, so the app never stores a GitHub token for update checks.
+ * Reads the latest release from the public MoneyStat GitHub repository and
+ * downloads its APK. No token is needed: the repository is public, so the app
+ * never stores a GitHub token for update checks.
  */
 object GitHubUpdate {
     const val REPO_URL = "https://github.com/RomanLyavin/MoneyStat"
@@ -31,6 +35,8 @@ object GitHubUpdate {
         "https://api.github.com/repos/RomanLyavin/MoneyStat/releases/latest"
 
     private const val MAX_APK_BYTES = 80L * 1024L * 1024L
+    private const val MAX_JSON_BYTES = 512 * 1024
+    private const val MAX_CHECKSUM_BYTES = 4 * 1024
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
 
@@ -61,14 +67,37 @@ object GitHubUpdate {
         }
 
         val apk = best ?: return GitHubRelease(tag, version, null, null, 0L)
+        val apkName = apk.optString("name").takeIf { it.isNotBlank() }
         val apiUrl = apk.optString("url").takeIf { it.isNotBlank() }
         val browserUrl = apk.optString("browser_download_url").takeIf { it.isNotBlank() }
+
+        // Ищем контрольную сумму: <apk>.sha256, иначе любой *.apk.sha256 (предпочтительно с версией).
+        var checksumAsset: JSONObject? = null
+        for (index in 0 until assets.length()) {
+            val asset = assets.optJSONObject(index) ?: continue
+            val name = asset.optString("name")
+            if (!name.endsWith(".sha256", ignoreCase = true)) continue
+            if (apkName != null && name == "$apkName.sha256") {
+                checksumAsset = asset
+                break
+            }
+            if (name.contains(".apk", ignoreCase = true)) {
+                if (checksumAsset == null) checksumAsset = asset
+                else if (name.contains(version, ignoreCase = true)) checksumAsset = asset
+            }
+        }
+        val checksumUrl = checksumAsset?.let { asset ->
+            asset.optString("url").takeIf { it.isNotBlank() }
+                ?: asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+        }
+
         return GitHubRelease(
             tag = tag,
             version = version,
             apkUrl = apiUrl ?: browserUrl,
-            apkName = apk.optString("name").takeIf { it.isNotBlank() },
-            apkSize = apk.optLong("size", 0L).coerceAtLeast(0L)
+            apkName = apkName,
+            apkSize = apk.optLong("size", 0L).coerceAtLeast(0L),
+            sha256Url = checksumUrl
         )
     }
 
@@ -110,12 +139,48 @@ object GitHubUpdate {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw IOException("GitHub HTTP $code")
             }
-            val json = connection.inputStream.bufferedReader().use { it.readText() }
+            val json = connection.inputStream.use { readLimitedToString(it, MAX_JSON_BYTES) }
             return parseLatestRelease(json)
                 ?: throw IOException("GitHub release has no version")
         } finally {
             connection.disconnect()
         }
+    }
+
+    /** Скачивает текст контрольной суммы (формат `sha256sum`: "<hex>  <file>"). */
+    fun fetchChecksum(url: String, currentVersion: String): String {
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            throw IOException("Checksum URL must use HTTPS")
+        }
+        val connection = openConnection(url, currentVersion, "application/octet-stream")
+        try {
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) throw IOException("Checksum HTTP $code")
+            val text = connection.inputStream.use { readLimitedToString(it, MAX_CHECKSUM_BYTES) }
+            return parseChecksum(text) ?: throw IOException("Invalid checksum format")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Возвращает первый 64-символьный hex-токен из файла контрольной суммы. */
+    fun parseChecksum(text: String): String? {
+        val token = text.trim().split(Regex("\\s+")).firstOrNull() ?: return null
+        if (token.length != 64 || token.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+        return token.lowercase()
+    }
+
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun downloadApk(
@@ -165,6 +230,9 @@ object GitHubUpdate {
                 }
             }
             if (downloaded <= 0L) throw IOException("Downloaded APK is empty")
+            if (expectedSize > 0L && downloaded != expectedSize) {
+                throw IOException("Downloaded APK size mismatch")
+            }
             return target
         } catch (error: Exception) {
             target.delete()
@@ -172,6 +240,20 @@ object GitHubUpdate {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun readLimitedToString(input: InputStream, maxBytes: Int): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) throw IOException("Response is too large")
+            output.write(buffer, 0, read)
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
 
     private fun numericParts(version: String): List<Int>? {

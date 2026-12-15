@@ -6,6 +6,29 @@ import {
   parseBugReportRequest
 } from './validation.js';
 
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_MAX = 10;
+const rateBuckets = new Map();
+
+function rateLimitCheck(request) {
+  const ip = request.headers.get('cf-connecting-ip') ||
+    (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+    'unknown';
+  const now = Date.now();
+  let bucket = rateBuckets.get(ip);
+  if (!bucket || now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) {
+    bucket = { startedAt: now, count: 0 };
+    rateBuckets.set(ip, bucket);
+  }
+  bucket.count += 1;
+  if (rateBuckets.size > 1000) {
+    for (const [key, value] of rateBuckets) {
+      if (now - value.startedAt >= RATE_LIMIT_WINDOW_MS) rateBuckets.delete(key);
+    }
+  }
+  return bucket.count <= RATE_LIMIT_MAX;
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -30,6 +53,11 @@ export default {
       return withCors(json({ ok: false, error: 'POST is required' }, 405), request);
     }
     try {
+      if (!rateLimitCheck(request)) {
+        const response = json({ ok: false, error: 'Too many requests' }, 429);
+        response.headers.set('Retry-After', String(Math.floor(RATE_LIMIT_WINDOW_MS / 1000)));
+        return withCors(response, request);
+      }
       const report = await parseBugReportRequest(request);
       const token = await installationToken(env);
       const issue = await createIssue(
@@ -53,7 +81,10 @@ export default {
       });
       const knownError = error instanceof HttpError;
       const status = knownError ? error.status : 500;
-      const message = knownError ? error.message : 'Internal bug-report error';
+      // Внутренние ошибки (5xx) не раскрывают детали GitHub/конфигурации клиенту.
+      const message = status >= 500
+        ? 'Bug report service error'
+        : (knownError ? error.message : 'Bug report request failed');
       return withCors(json({ ok: false, error: message }, status), request);
     }
   }

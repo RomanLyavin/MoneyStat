@@ -28,7 +28,7 @@ $root='E:\Ai\OpenCode\MoneyStat'; $env:JAVA_HOME="$root\.tools\jdk"; $env:GRADLE
 Порт проверенной схемы Online-Challenges:
 
 - `update/GitHubUpdate.kt`: `GET https://api.github.com/repos/RomanLyavin/MoneyStat/releases/latest`, публичный репо **без токена**, поле `assets`, `.apk`, `normalizeTag`, `isNewer` (`compareVersions`), `downloadApk` (HTTPS, лимит 80 МБ), `User-Agent`, `X-GitHub-Api-Version`.
-- `update/ApkVerifier.kt`: **сверка подписи** скачанного APK с установленным **перед установкой**.
+- `update/ApkVerifier.kt`: **сверка подписи**, `packageName` и `versionCode` скачанного APK с установленным **перед установкой**; дополнительно сверяется `sha256` с ассетом `.apk.sha256` из релиза.
 - `update/UpdateState.kt` + `UpdateViewModel.kt`; `REQUEST_INSTALL_PACKAGES`; `FileProvider` `${applicationId}.fileprovider`, `xml/file_paths.xml` `cache-path updates`; `ACTION_MANAGE_UNKNOWN_APP_SOURCES`.
 - Кнопки: **«О программе» → «Обновить»**, и **«Обновить (GitHub)»**.
 
@@ -48,11 +48,11 @@ gh release create v1.0.0 dist/MoneyStat-1.0.0.apk dist/MoneyStat-1.0.0.apk.sha25
 
 ### CI (`.github/workflows/release.yml`)
 
-На тег `v*`: JDK17 + Android SDK, `./gradlew :androidApp:assembleRelease :webApp:jsBrowserDistribution`, подпись из **GitHub Secrets** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), `gh release create`. Секреты вносите вы; здесь не указаны. CI **не верифицировано в этой сессии**.
+На тег `v*`: сначала job `bug-report-worker` (`node --test`), затем `android-web` (`needs`): JDK17, тесты ядра `:core:jvmTest :core:jsNodeTest`, подпись из **GitHub Secrets** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), `./gradlew :androidApp:assembleRelease :webApp:jsBrowserDistribution` (release с R8/shrinkResources), упаковка `dist/MoneyStat-X.Y.Z.apk` + `.sha256` + `web.zip` + `web.zip.sha256`, `gh release create`. Permissions минимальные (job worker — только `contents: read`, job android-web — `contents: write`), actions закреплены по SHA.
 
 ## «поделиться багом» (github-bug-report-worker)
 
-Схема навыка `github-bug-report-worker` (копия проверенного `trackfix-bug-report`, **тесты 15/15** `node --test`), `worker/bug-report/`. **Клиент не содержит токен.** Секреты только в Cloudflare. Разрешённые вложения `.png .jpg .jpeg .webp .txt .log .json .gpx .fit`, ≤10 МБ, комментарий ≤20000, валидный email, ветка `bug-reports`, Git Data API. Кнопки `поделиться багом`. **Не хардкодить версию.**
+Схема `github-bug-report-worker` (`worker/bug-report/`, тесты `node --test`), **клиент не содержит токен.** Секреты только в Cloudflare. Разрешённые вложения `.png .jpg .jpeg .webp .txt .log .json`, ≤10 файлов, суммарно ≤10 МБ, комментарий ≤20000, `settings` ≤4 КБ, валидный email, ветка `bug-reports`, Git Data API, best-effort rate limit 10 отчётов/10 мин на IP. Внутренние ошибки клиенту не раскрываются. Кнопки `поделиться багом`. **Не хардкодить версию.**
 
 **Статус: worker задеплоен** (`https://moneystat-bug-report.trackfix-bug-report.workers.dev`), endpoint вписан в Android и Web, отправка проверена созданием issue с вложением. Повторный деплой (если нужно):
 

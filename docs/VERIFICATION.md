@@ -65,3 +65,14 @@ adb shell am start -n moneystat.android/.MainActivity
 .\gradlew.bat :core:jvmTest :core:jsNodeTest :androidApp:testDebugUnitTest :androidApp:assembleDebug :webApp:jsBrowserDistribution
 ```
 Результат: **BUILD SUCCESSFUL**.
+
+## Проверка v1.8.4
+
+Условия: Windows 11, JDK 17 (`.tools/jdk`), Gradle 8.9, `GRADLE_USER_HOME=.gradle-user`, встроенный браузер OpenCode.
+
+- **Ядро (JVM + JS/Node):** `.\gradlew.bat :core:jvmTest :core:jsNodeTest` — **BUILD SUCCESSFUL**; добавлены тесты: строгий разбор дат/месяцев (хвостовые символы отклоняются), `parseRubToCents` (дробь > 2 знаков и переполнение отклоняются), глубокая вложенность JSON (5000 скобок → пусто, без падения), нефинитная ставка (`Infinity`/`NaN`), дубликаты/пустые `id` + `normalizeIds`, `principalCentsInMonth` с фактами, совпадение оптимизированного `monthlyBalances` с `balanceAtEndCents`/`monthFlow` по каждому месяцу.
+- **Android unit-тесты:** `.\gradlew.bat :androidApp:testDebugUnitTest` — **BUILD SUCCESSFUL** (`GitHubUpdateTest`: normalize/compare/parseChecksum/sha256; `EntryStoreTest`: round-trip, `.bak` при повторном сохранении, восстановление из `.bak` при битом основном файле).
+- **Android сборки:** `:androidApp:assembleDebug` и `:androidApp:assembleRelease` (R8 + shrinkResources) — **BUILD SUCCESSFUL**; APK versionCode 13 / versionName 1.8.4, подпись release-ключом проверена `apksigner verify`.
+- **Web:** `.\gradlew.bat :webApp:jsBrowserDistribution` — **BUILD SUCCESSFUL**; встроенный браузер: страница загружается без ошибок консоли; добавление строки (100 000 ₽) обновляет «Итого», папку «(без папки)» и таблицу; тест XSS: импортированная строка с ключом `actuals` `2026-12' onclick='window.__xss=1` отображается как текст, атрибута `onclick` нет, `window.__xss` не установлен.
+- **Worker:** `node --test tests/*.test.mjs` (в `worker/bug-report`) — 16/16 pass; проверены скрытие внутренних ошибок (5xx → `Bug report service error`), лимиты файлов/`settings`, экранирование backticks в `settings`, санитизация имён, отклонение `.exe`.
+- **Ошибочные сценарии:** битый JSON/большой файл импорта отклоняются с сообщением; несовпадение `.sha256`/подписи/versionCode при обновлении отклоняет установку; при недоступном хранилище Web показывает предупреждение и откатывает импорт.

@@ -113,12 +113,16 @@ fun BugReportDialog(
     val tooLarge = stringResource(R.string.bug_report_too_large)
     val wrongExtension = stringResource(R.string.bug_report_wrong_extension)
     val invalidEmail = stringResource(R.string.bug_report_invalid_email)
+    val tooManyFiles = stringResource(R.string.bug_report_too_many_files)
+    val commentTooLong = stringResource(R.string.bug_report_comment_too_long)
     val errorMessage = stringResource(R.string.bug_report_error)
 
     fun validationMessage(error: BugReportValidationError): String = when (error) {
         BugReportValidationError.NO_FILES -> needFiles
         BugReportValidationError.BAD_EXTENSION -> wrongExtension
         BugReportValidationError.TOO_LARGE -> tooLarge
+        BugReportValidationError.TOO_MANY_FILES -> tooManyFiles
+        BugReportValidationError.COMMENT_TOO_LONG -> commentTooLong
         BugReportValidationError.NO_COMMENT -> needComment
         BugReportValidationError.BAD_EMAIL -> invalidEmail
     }
@@ -171,7 +175,8 @@ fun BugReportDialog(
                 issueUrl = result.issueUrl
                 report(success)
             } catch (failure: Exception) {
-                report(failure.message?.takeIf { it.isNotBlank() } ?: errorMessage, true)
+                // Не показываем пользователю сырые ответы сервера/сети.
+                report(errorMessage, true)
             } finally {
                 busy = false
             }

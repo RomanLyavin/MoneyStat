@@ -27,6 +27,8 @@
 
 **v1.8.3**: блок «Детально» упрощён до папок — папка задаётся отдельным полем «Папка» у строки (пустая = «(без папки)»); поддерживается вложенность через `/` (например `Доходы/Вера`); свёрнута по умолчанию (показывается сумма папки по текущему месяцу, включая вложенные), раскрывается по «+»/«▾»; сумма расхода со знаком «−». В вебе убрана строка «Веб-версия: …».
 
+**v1.8.4**: безопасность и оптимизация: исправлен XSS в веб-форме при импорте (`actuals`), Android — `allowBackup=false`, атомарная запись с резервной копией и выводом ошибок, I/O вне main thread; импорт с подтверждением и валидацией на Android и Web; проверка контрольной суммы `.sha256` и `versionCode` при обновлении; Worker — скрытие внутренних ошибок, лимиты размера/файлов, rate limit, ретраи конфликтов, удалены следы TrackFix; ядро — лимит глубины JSON, строгий разбор дат/сумм, конечность ставки, уникальные `id`, ускорение расчётов; CI — тесты до релиза, минимальные permissions, actions по SHA, публикация `web.zip`; R8 для release.
+
 ## Возможности
 
 - Добавление/удаление строк доходов и расходов.
@@ -35,7 +37,7 @@
 - Доход «**вклад**» / расход «**проценты**» (ипотека/кредит):
   - **годовая** ставка %;
   - режим начисления: `помесячно` / `ежедневно` / `в конце срока`;
-  - **срок в месяцах** + дата начала; конец вычисляется;
+  - **дата окончания** (необязательна; пусто = бессрочный);
   - простые проценты; база — накопленный взносами капитал; **тело не погашается**.
 - **Итого по сумме**: Σ доходы − Σ расходы.
 - **Итого с процентами** (за весь срок): + начисленные % доходов − начисленные % расходов.
@@ -127,7 +129,7 @@ adb shell am start -n moneystat.android/.MainActivity
 
 - **«О программе»**: версия (`BuildConfig.VERSION_NAME/VERSION_CODE` Android / `WEB_VERSION` Web), разработчик **Лявин Роман**, `lyrv@t-inform.ru`, ссылка на репозиторий, **«Обновить»**, **«поделиться багом»**.
 - **«Поддержать»**: `donate.jpg`, `https://t.tb.ru/pm_short/AOdA22MAdsS`.
-- **«поделиться багом»**: Android — полный **github-bug-report-worker** (см. `worker/bug-report/`, навык `github-bug-report-worker`, `bug_report_endpoint`); Web — заполненный GitHub issue. **Никаких токенов в клиенте.**
+- **«поделиться багом»**: Android — полный **github-bug-report-worker** (см. `worker/bug-report/`, навык `github-bug-report-worker`, `bug_report_endpoint`; расширения `.png .jpg .jpeg .webp .txt .log .json`, до 10 файлов и 10 МБ); Web — заполненный GitHub issue. **Никаких токенов в клиенте.**
 
 ## Обновления с GitHub
 
@@ -140,4 +142,4 @@ adb shell am start -n moneystat.android/.MainActivity
 
 ## Публикация (GitHub) — см. `docs/RELEASING.md`
 
-`git tag vX.Y.Z` + `gh release create` с подписанным `dist/MoneyStat-X.Y.Z.apk` + `.sha256` + `web.zip`; **GitHub Pages** (`https://romanlyavin.github.io/MoneyStat/`); CI `.github/workflows/release.yml` + `pages.yml`. Репозиторий `https://github.com/RomanLyavin/MoneyStat`, **без секретов**. CI/деплой worker **не верифицированы вживую**.
+`git tag vX.Y.Z` + CI `release.yml` собирает и публикует подписанный `MoneyStat-X.Y.Z.apk` + `.sha256` + `web.zip` + `web.zip.sha256`, предварительно прогнав тесты ядра и worker; **GitHub Pages** (`https://romanlyavin.github.io/MoneyStat/`) обновляется `pages.yml`. Репозиторий `https://github.com/RomanLyavin/MoneyStat`, **без секретов**.

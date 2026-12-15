@@ -4,8 +4,11 @@ import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { appJwt, publicKeyFingerprintBase64 } from '../github.js';
 import {
   HttpError,
+  MAX_FILES,
+  MAX_SETTINGS_CHARS,
   MAX_TOTAL_BYTES,
   buildIssueBody,
+  formatSettings,
   issueTitle,
   parseBugReportRequest,
   safeFileName,
@@ -21,7 +24,7 @@ function report(overrides = {}) {
     version: '1.8.0',
     mode: 'fix',
     settings: { followReference: true },
-    files: [{ name: 'track.fit', bytes: new Uint8Array([1, 2, 3]) }],
+    files: [{ name: 'screen.png', bytes: new Uint8Array([1, 2, 3]) }],
     ...overrides
   };
 }
@@ -43,11 +46,11 @@ test('generated issue labels contain only allowed characters', () => {
 test('valid report passes validation and includes reply email in the issue body', () => {
   validateReport(report());
   const body = buildIssueBody(report(), [
-    { url: 'https://github.com/RomanLyavin/TrackFix/blob/bug-reports/reports/1/01-track.fit', bytes: 3 }
+    { url: 'https://github.com/RomanLyavin/MoneyStat/blob/bug-reports/reports/1/01-screen.png', bytes: 3 }
   ]);
   assert.ok(body.includes('user@example.com'));
   assert.ok(body.includes('Repeatable bug description'));
-  assert.ok(body.includes('01-track.fit'));
+  assert.ok(body.includes('01-screen.png'));
   assert.ok(body.includes(ISSUE_TEXTS.fileStorage));
   assert.ok(issueTitle(report()).startsWith(ISSUE_TEXTS.title));
 });
@@ -63,15 +66,31 @@ test('wrong extension, missing email and oversized attachments are rejected', ()
   );
   assert.throws(
     () => validateReport(report({
-      files: [{ name: 'big.gpx', bytes: { byteLength: MAX_TOTAL_BYTES + 1 } }]
+      files: [{ name: 'big.png', bytes: { byteLength: MAX_TOTAL_BYTES + 1 } }]
     })),
     (error) => error instanceof HttpError && error.status === 413
+  );
+  assert.throws(
+    () => validateReport(report({
+      files: Array.from({ length: MAX_FILES + 1 }, () => ({ name: 'a.png', bytes: new Uint8Array(1) }))
+    })),
+    (error) => error instanceof HttpError && error.status === 400
+  );
+  assert.throws(
+    () => validateReport(report({ settingsRaw: 'x'.repeat(MAX_SETTINGS_CHARS + 1) })),
+    (error) => error instanceof HttpError && error.status === 400
   );
 });
 
 test('file names are sanitized before being committed', () => {
-  assert.equal(safeFileName('C:\\fake\\track.fit', 0), '01-track.fit');
-  assert.equal(safeFileName('../bad name.gpx', 9), '10-bad_name.gpx');
+  assert.equal(safeFileName('C:\\fake\\screen.png', 0), '01-screen.png');
+  assert.equal(safeFileName('../bad name.png', 9), '10-bad_name.png');
+});
+
+test('settings JSON cannot break markdown code formatting', () => {
+  const formatted = formatSettings({ bad: '```evil`' });
+  assert.ok(!formatted.includes('`'));
+  assert.ok(formatted.includes('evil'));
 });
 
 test('request parser accepts a real multipart FormData body', async () => {
@@ -82,13 +101,13 @@ test('request parser accepts a real multipart FormData body', async () => {
   form.append('version', '1.8.0');
   form.append('mode', 'fix');
   form.append('settings', JSON.stringify({ followReference: true }));
-  form.append('files', new File([new Uint8Array([1, 2])], 'a.gpx'));
+  form.append('files', new File([new Uint8Array([1, 2])], 'a.png'));
   const request = new Request('https://example.test/', { method: 'POST', body: form });
   const parsed = await parseBugReportRequest(request);
   assert.equal(parsed.comment, 'Bug details');
   assert.equal(parsed.email, 'runner@example.com');
   assert.equal(parsed.files.length, 1);
-  assert.equal(parsed.files[0].name, 'a.gpx');
+  assert.equal(parsed.files[0].name, 'a.png');
   assert.equal(parsed.files[0].bytes.byteLength, 2);
 });
 

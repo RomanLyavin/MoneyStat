@@ -8,7 +8,7 @@ import android.os.Build
 import java.io.File
 
 /**
- * Checks that a downloaded APK belongs to «Онлайн челленджи» and is signed
+ * Checks that a downloaded APK belongs to MoneyStat and is signed
  * with the same certificate as the installed app. The system installer
  * performs its own check as well; this early check only gives a clear error
  * message instead of a generic install failure.
@@ -40,6 +40,23 @@ object ApkVerifier {
 
     fun versionName(context: Context, file: File): String? =
         packageInfo(context.packageManager, file)?.versionName
+
+    fun versionCode(context: Context, file: File): Long? =
+        packageInfo(context.packageManager, file)?.let { versionCodeOf(it) }
+
+    fun installedVersionCode(context: Context): Long? = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        versionCodeOf(info)
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
 
     private fun packageInfo(packageManager: PackageManager, file: File): PackageInfo? =
         try {

@@ -21,6 +21,8 @@
     <string name="bug_report_too_large">слишком большой размер</string>
     <string name="bug_report_wrong_extension">нужны файлы .png, .jpg, .jpeg, .webp, .txt, .log или .json</string>
     <string name="bug_report_invalid_email">проверьте email</string>
+    <string name="bug_report_too_many_files">слишком много файлов (максимум 10)</string>
+    <string name="bug_report_comment_too_long">слишком длинный комментарий (максимум 20 000 символов)</string>
     <string name="bug_report_sending">отправка…</string>
     <string name="bug_report_success">отчёт отправлен</string>
     <string name="bug_report_error">не удалось отправить</string>

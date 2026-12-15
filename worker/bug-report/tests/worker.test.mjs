@@ -5,7 +5,7 @@ import worker from '../index.js';
 
 function makeRequest(files) {
   const form = new FormData();
-  form.append('comment', 'Track starts at the wrong place');
+  form.append('comment', 'MoneyStat starts at the wrong place');
   form.append('email', 'runner@example.com');
   form.append('client', 'web');
   form.append('version', '1.8.0');
@@ -40,41 +40,41 @@ test('worker creates an issue, commits attachments and links them in the issue',
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
     calls.push(`${method} ${path}`);
     if (path === '/app/installations/777/access_tokens') return response({ token: 'installation' });
-    if (path === '/repos/RomanLyavin/TrackFix/issues' && method === 'POST') {
-      return response({ number: 42, html_url: 'https://github.com/RomanLyavin/TrackFix/issues/42' }, 201);
+    if (path === '/repos/RomanLyavin/MoneyStat/issues' && method === 'POST') {
+      return response({ number: 42, html_url: 'https://github.com/RomanLyavin/MoneyStat/issues/42' }, 201);
     }
-    if (path === '/repos/RomanLyavin/TrackFix/git/ref/heads/bug-reports') {
+    if (path === '/repos/RomanLyavin/MoneyStat/git/ref/heads/bug-reports') {
       return response({ object: { sha: 'base-commit' } });
     }
-    if (path === '/repos/RomanLyavin/TrackFix/git/commits/base-commit') {
+    if (path === '/repos/RomanLyavin/MoneyStat/git/commits/base-commit') {
       return response({ tree: { sha: 'base-tree' } });
     }
-    if (path === '/repos/RomanLyavin/TrackFix/git/blobs') return response({ sha: 'blob-1' });
-    if (path === '/repos/RomanLyavin/TrackFix/git/trees') return response({ sha: 'new-tree' });
-    if (path === '/repos/RomanLyavin/TrackFix/git/commits' && method === 'POST') {
+    if (path === '/repos/RomanLyavin/MoneyStat/git/blobs') return response({ sha: 'blob-1' });
+    if (path === '/repos/RomanLyavin/MoneyStat/git/trees') return response({ sha: 'new-tree' });
+    if (path === '/repos/RomanLyavin/MoneyStat/git/commits' && method === 'POST') {
       return response({ sha: 'new-commit' }, 201);
     }
-    if (path === '/repos/RomanLyavin/TrackFix/git/refs/heads/bug-reports') return response({});
-    if (path === '/repos/RomanLyavin/TrackFix/issues/42' && method === 'PATCH') {
+    if (path === '/repos/RomanLyavin/MoneyStat/git/refs/heads/bug-reports') return response({});
+    if (path === '/repos/RomanLyavin/MoneyStat/issues/42' && method === 'PATCH') {
       return response({ number: 42 });
     }
     throw new Error(`Unexpected fetch: ${method} ${path}`);
   };
 
   try {
-    const result = await worker.fetch(makeRequest([[new Uint8Array([1, 2, 3]), 'track.fit']]), envWithKey());
+    const result = await worker.fetch(makeRequest([[new Uint8Array([1, 2, 3]), 'screen.png']]), envWithKey());
     const payload = await result.json();
     assert.equal(result.status, 201, JSON.stringify({ payload, calls }));
     assert.equal(payload.issueNumber, 42);
-    assert.equal(payload.issueUrl, 'https://github.com/RomanLyavin/TrackFix/issues/42');
-    assert.ok(calls.includes('POST /repos/RomanLyavin/TrackFix/git/trees'));
-    assert.ok(calls.includes('PATCH /repos/RomanLyavin/TrackFix/git/refs/heads/bug-reports'));
+    assert.equal(payload.issueUrl, 'https://github.com/RomanLyavin/MoneyStat/issues/42');
+    assert.ok(calls.includes('POST /repos/RomanLyavin/MoneyStat/git/trees'));
+    assert.ok(calls.includes('PATCH /repos/RomanLyavin/MoneyStat/git/refs/heads/bug-reports'));
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('worker rejects a non-track attachment before calling GitHub', async () => {
+test('worker rejects a disallowed attachment before calling GitHub', async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => {
@@ -98,7 +98,7 @@ test('worker requires POST for the report endpoint', async () => {
   assert.equal(result.headers.get('Access-Control-Allow-Origin'), '*');
 });
 
-test('worker exposes configuration errors instead of a generic message', async () => {
+test('worker hides internal configuration details behind a generic 5xx error', async () => {
   const originalError = console.error;
   console.error = () => {};
   try {
@@ -107,18 +107,19 @@ test('worker exposes configuration errors instead of a generic message', async (
       GITHUB_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----\ninvalid'
     };
     const result = await worker.fetch(
-      makeRequest([[new Uint8Array([1]), 'track.fit']]),
+      makeRequest([[new Uint8Array([1]), 'screen.png']]),
       env
     );
     const payload = await result.json();
     assert.equal(result.status, 500);
-    assert.match(payload.error, /PKCS8/);
+    assert.equal(payload.error, 'Bug report service error');
+    assert.doesNotMatch(payload.error, /PKCS8|GITHUB_|http/i);
   } finally {
     console.error = originalError;
   }
 });
 
-test('worker reports which GitHub call failed', async () => {
+test('worker hides GitHub API details when authentication fails', async () => {
   const originalFetch = globalThis.fetch;
   const originalError = console.error;
   console.error = () => {};
@@ -131,13 +132,13 @@ test('worker reports which GitHub call failed', async () => {
   };
   try {
     const result = await worker.fetch(
-      makeRequest([[new Uint8Array([1]), 'track.fit']]),
+      makeRequest([[new Uint8Array([1]), 'screen.png']]),
       envWithKey()
     );
     const payload = await result.json();
     assert.equal(result.status, 502);
-    assert.match(payload.error, /\/app\/installations\/777\/access_tokens/);
-    assert.match(payload.error, /GITHUB_APP_ID/);
+    assert.equal(payload.error, 'Bug report service error');
+    assert.doesNotMatch(payload.error, /\/app\/|\/repos\/|GITHUB_|bad jwt|installation/i);
   } finally {
     globalThis.fetch = originalFetch;
     console.error = originalError;
