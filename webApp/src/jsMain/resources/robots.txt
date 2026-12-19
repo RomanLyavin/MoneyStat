@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://romanlyavin.github.io/MoneyStat/sitemap.xml

@@ -3,13 +3,145 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
-    <title>MoneyStat — учёт финансов</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; script-src 'self' 'sha256-712UxeSXKi/MyXeTzYrVix3QRDcQWES9UqlnIdbM508='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <title>MoneyStat — бесплатный учёт финансов: доходы, расходы, вклады и кредиты</title>
+    <meta name="description" content="Бесплатный учёт финансов для Android и веб-версии: контроль доходов и расходов, проценты по вкладам и кредитам, прогноз бюджета по месяцам. Без регистрации, данные хранятся локально.">
+    <meta name="keywords" content="финансовый учёт, учёт финансов, контроль доходов и расходов, доходы и расходы, учёт доходов и расходов, проценты, вклады, кредиты, проценты по вкладам, проценты по кредитам, семейный бюджет, планирование бюджета, финансовый план, бесплатно, андроид, Android, веб-версия, онлайн">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <meta name="author" content="Лявин Роман">
+    <meta name="theme-color" content="#1F6FEB">
+    <meta name="application-name" content="MoneyStat">
+    <meta name="apple-mobile-web-app-title" content="MoneyStat">
+    <link rel="canonical" href="https://romanlyavin.github.io/MoneyStat/">
+    <link rel="sitemap" type="application/xml" href="sitemap.xml">
+    <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="ru_RU">
+    <meta property="og:site_name" content="MoneyStat">
+    <meta property="og:title" content="MoneyStat — бесплатный учёт финансов: доходы, расходы, вклады и кредиты">
+    <meta property="og:description" content="Контроль доходов и расходов, расчёт процентов по вкладам и кредитам, прогноз бюджета по месяцам. Android и веб-версия бесплатно, без регистрации.">
+    <meta property="og:url" content="https://romanlyavin.github.io/MoneyStat/">
+    <meta property="og:image" content="https://romanlyavin.github.io/MoneyStat/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="MoneyStat — бесплатный учёт финансов: контроль доходов и расходов, вклады и кредиты, Android и веб">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="MoneyStat — бесплатный учёт финансов: доходы, расходы, вклады и кредиты">
+    <meta name="twitter:description" content="Контроль доходов и расходов, проценты по вкладам и кредитам, прогноз бюджета. Android и веб-версия бесплатно.">
+    <meta name="twitter:image" content="https://romanlyavin.github.io/MoneyStat/og-image.png">
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://romanlyavin.github.io/MoneyStat/#website",
+      "url": "https://romanlyavin.github.io/MoneyStat/",
+      "name": "MoneyStat",
+      "description": "Бесплатный учёт финансов: контроль доходов и расходов, проценты, вклады и кредиты",
+      "inLanguage": "ru-RU",
+      "publisher": { "@id": "https://romanlyavin.github.io/MoneyStat/#author" }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://romanlyavin.github.io/MoneyStat/#author",
+      "name": "Лявин Роман",
+      "url": "https://github.com/RomanLyavin"
+    },
+    {
+      "@type": "WebApplication",
+      "@id": "https://romanlyavin.github.io/MoneyStat/#app",
+      "name": "MoneyStat — учёт финансов",
+      "url": "https://romanlyavin.github.io/MoneyStat/",
+      "applicationCategory": "FinanceApplication",
+      "applicationSubCategory": "Учёт финансов, планирование бюджета, вклады и кредиты",
+      "operatingSystem": "Android, Web (браузер)",
+      "browserRequirements": "Современный браузер с поддержкой JavaScript",
+      "inLanguage": "ru-RU",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "RUB"
+      },
+      "description": "Бесплатный финансовый учёт для Android и веб-версии: контроль доходов и расходов, проценты по вкладам и кредитам, плановые и фактические суммы, прогноз и остаток по месяцам, папки, экспорт и импорт JSON/CSV. Без регистрации, данные хранятся локально.",
+      "featureList": [
+        "Контроль доходов и расходов",
+        "Учёт вкладов и кредитов, расчёт простых процентов",
+        "Плановые и фактические суммы по месяцам",
+        "Прогноз бюджета и движение по месяцам",
+        "Группировка по папкам и категориям",
+        "Экспорт и импорт JSON и CSV",
+        "Бесплатно, без регистрации, данные локально",
+        "Android-приложение и веб-версия"
+      ],
+      "downloadUrl": "https://github.com/RomanLyavin/MoneyStat/releases/latest",
+      "softwareVersion": "1.8.4",
+      "author": { "@id": "https://romanlyavin.github.io/MoneyStat/#author" },
+      "image": "https://romanlyavin.github.io/MoneyStat/og-image.png"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://romanlyavin.github.io/MoneyStat/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "MoneyStat — это бесплатно?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Да, веб-версия и Android-приложение MoneyStat бесплатны. Нет платных подписок и обязательной регистрации; данные хранятся локально на устройстве или в браузере."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Как ведётся контроль доходов и расходов?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Добавьте строки доходов и расходов с суммой, периодичностью (ежемесячно или разово), датой и папкой. Для любого месяца можно указать фактическую сумму — она заменит план, а итоги, остаток и прогноз пересчитаются автоматически."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Как считаются проценты по вкладам и кредитам?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Для вклада или кредита задаются сумма, годовая ставка, дата начала и дата окончания. Доступны режимы начисления помесячно, ежедневно и в конце срока. Проценты простые, без капитализации; тело вклада или кредита не погашается."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Где хранятся мои финансовые данные?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "В веб-версии данные хранятся локально в браузере, в Android-приложении — в файле на устройстве. Серверов хранения нет; перенести данные между устройствами можно через экспорт и импорт JSON или CSV."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Есть ли синхронизация между Android и веб-версией?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Автоматической синхронизации нет. Перенос данных выполняется через экспорт и импорт файлов JSON или CSV; также можно объединить версии вручную через тот же формат."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Как установить Android-версию?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Скачайте APK со страницы GitHub Releases и откройте файл на устройстве, разрешив установку из этого источника. Приложение проверяет обновления с GitHub по контрольной сумме, подписи и версии."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
     <style>
         :root{
             --bg:#f5f6f8; --card:#fff; --text:#1a1a1a; --muted:#5a6472; --border:#e3e6ea; --border2:#cfd6df;
@@ -25,7 +157,8 @@
         body { font-family: system-ui, Arial, sans-serif; margin:0; background:var(--bg); color:var(--text); }
         header { background:var(--accent); color:#fff; padding:16px 20px; }
         header h1 { margin:0; font-size:20px; }
-        main { padding:16px 20px; max-width:1100px; margin:0 auto; }
+        header .tagline { margin:4px 0 0; font-size:13px; opacity:.92; }
+        main { padding:16px 20px 32px; max-width:1100px; margin:0 auto; }
         .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
         h1,h2 { font-size:18px; margin:0 0 12px; } h2{font-size:16px}
         table { width:100%; border-collapse:collapse; font-size:14px; }
@@ -59,11 +192,75 @@
         .folder-row{ padding:6px 0; }
         .folder-name{ font-weight:600; overflow-wrap:anywhere; }
         a{ color:var(--accent); overflow-wrap:anywhere; }
+        .seo { margin-top:20px; line-height:1.55; }
+        .seo h2 { font-size:18px; margin:20px 0 8px; }
+        .seo h2:first-child { margin-top:0; }
+        .seo h3 { font-size:15px; margin:14px 0 4px; }
+        .seo p { margin:0 0 10px; }
+        .seo ul, .seo ol { margin:0 0 10px; padding-left:22px; }
+        .seo li { margin:4px 0; }
+        .seo-actions { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 6px; }
+        .seo-btn { display:inline-block; padding:10px 14px; border-radius:8px; background:var(--secbg); color:var(--text); text-decoration:none; font-weight:600; }
+        .seo-btn.primary { background:var(--accent); color:#fff; }
+        .seo-btn:hover { filter:brightness(1.05); }
     </style>
 </head>
 <body>
-<header><h1>MoneyStat — учёт финансов</h1></header>
-<main id="app">Загрузка…</main>
+<header>
+    <h1>MoneyStat — учёт финансов</h1>
+    <p class="tagline">Контроль доходов и расходов · проценты, вклады и кредиты · бесплатно · Android и веб-версия</p>
+</header>
+<main>
+    <div id="app">Загрузка…</div>
+    <section class="card seo" aria-labelledby="about-title">
+        <h2 id="about-title">Бесплатный финансовый учёт: контроль доходов и расходов, вклады и кредиты</h2>
+        <p>MoneyStat — бесплатный сервис <strong>финансового учёта</strong> и планирования личного и семейного бюджета. Он помогает вести <strong>контроль доходов и расходов</strong>, учитывать <strong>проценты по вкладам и кредитам</strong>, планировать траты и видеть прогноз остатка денег по месяцам.</p>
+        <p>Сервис доступен в двух вариантах: <strong>веб-версия</strong> работает прямо в браузере, а <strong>Android-приложение</strong> устанавливается из GitHub Releases. Регистрация и оплата не нужны; все финансовые данные хранятся локально — в браузере или в файле на устройстве — и не отправляются на сервер. Для переноса между устройствами предусмотрены экспорт и импорт JSON/CSV.</p>
+
+        <h2>Что умеет MoneyStat</h2>
+        <ul>
+            <li><strong>Контроль доходов и расходов:</strong> добавляйте доходы и расходы с суммой до копейки, периодичностью «ежемесячно» или «разово», датой начала и папкой (например, «Доходы/Вклад» или «Расходы/Семья»).</li>
+            <li><strong>Проценты, вклады и кредиты:</strong> задавайте годовую ставку, сумму, дату открытия и окончания, режим начисления (помесячно, ежедневно или в конце срока). Проценты простые, без капитализации; для вкладов и кредитов учёт ведётся раздельно по телу и процентам.</li>
+            <li><strong>План и факт:</strong> для любого месяца можно записать фактическую сумму — она заменит плановую, а итоги и прогноз пересчитаются автоматически.</li>
+            <li><strong>Итоги и прогноз:</strong> «Сумма в начале», «Доходы», «Расходы», «Сумма в конце», прогноз на следующий месяц и движение с остатком на 3, 6 или 12 месяцев вперёд.</li>
+            <li><strong>Папки и категории:</strong> группировка строк по папкам с вложенностью через «/» и суммой по группе за текущий месяц.</li>
+            <li><strong>Экспорт и импорт JSON и CSV:</strong> резервная копия, перенос между Android и веб-версией, обмен с таблицами.</li>
+            <li><strong>Тёмная тема</strong> и адаптивный интерфейс для телефона и компьютера.</li>
+        </ul>
+
+        <h2>Как вести учёт финансов</h2>
+        <ol>
+            <li>Откройте веб-версию ниже на этой странице или установите Android-приложение.</li>
+            <li>Добавьте регулярные доходы и расходы: зарплату, аренду, платежи по кредитам.</li>
+            <li>Отдельно добавьте вклад или кредит с годовой ставкой и датой окончания — проценты посчитаются автоматически.</li>
+            <li>Разложите строки по папкам и указывайте фактические суммы за месяц, чтобы видеть реальный бюджет.</li>
+            <li>Смотрите итоги, прогноз и график движения по месяцам; при необходимости выгрузите резервную копию в JSON или CSV.</li>
+        </ol>
+
+        <h2>Кому подходит</h2>
+        <p>MoneyStat полезен для ведения личного и семейного бюджета, планирования крупных покупок и отпусков, учёта банковских вкладов и накоплений, расчёта процентной нагрузки по кредитам и ипотеке, а также для тех, кто хочет контролировать доходы и расходы без платных подписок и привязки банковских карт.</p>
+
+        <div class="seo-actions">
+            <a class="seo-btn primary" href="https://github.com/RomanLyavin/MoneyStat/releases/latest" rel="noopener">Скачать APK для Android</a>
+            <a class="seo-btn" href="#app">Открыть веб-версию</a>
+            <a class="seo-btn" href="https://github.com/RomanLyavin/MoneyStat" rel="noopener">Исходный код на GitHub</a>
+        </div>
+
+        <h2>Частые вопросы</h2>
+        <h3>MoneyStat — это бесплатно?</h3>
+        <p>Да, веб-версия и Android-приложение MoneyStat бесплатны. Нет платных подписок и обязательной регистрации; данные хранятся локально на устройстве или в браузере.</p>
+        <h3>Как ведётся контроль доходов и расходов?</h3>
+        <p>Добавьте строки доходов и расходов с суммой, периодичностью (ежемесячно или разово), датой и папкой. Для любого месяца можно указать фактическую сумму — она заменит план, а итоги, остаток и прогноз пересчитаются автоматически.</p>
+        <h3>Как считаются проценты по вкладам и кредитам?</h3>
+        <p>Для вклада или кредита задаются сумма, годовая ставка, дата начала и дата окончания. Доступны режимы начисления помесячно, ежедневно и в конце срока. Проценты простые, без капитализации; тело вклада или кредита не погашается.</p>
+        <h3>Где хранятся мои финансовые данные?</h3>
+        <p>В веб-версии данные хранятся локально в браузере, в Android-приложении — в файле на устройстве. Серверов хранения нет; перенести данные между устройствами можно через экспорт и импорт JSON или CSV.</p>
+        <h3>Есть ли синхронизация между Android и веб-версией?</h3>
+        <p>Автоматической синхронизации нет. Перенос данных выполняется через экспорт и импорт файлов JSON или CSV; также можно объединить версии вручную через тот же формат.</p>
+        <h3>Как установить Android-версию?</h3>
+        <p>Скачайте APK со страницы GitHub Releases и откройте файл на устройстве, разрешив установку из этого источника. Приложение проверяет обновления с GitHub по контрольной сумме, подписи и версии.</p>
+    </section>
+</main>
 <script src="webApp.js"></script>
 </body>
 </html>

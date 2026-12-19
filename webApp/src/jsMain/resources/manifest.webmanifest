@@ -1,0 +1,17 @@
+{
+  "name": "MoneyStat — учёт финансов",
+  "short_name": "MoneyStat",
+  "description": "Бесплатный учёт финансов: контроль доходов и расходов, проценты, вклады и кредиты",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#1F6FEB",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "favicon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "favicon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
