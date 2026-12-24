@@ -1,7 +1,7 @@
 # Проверка (verification)
 
 Условия: Windows 11, **JDK 17** (`.tools/jdk`, Temurin 17.0.21.1), **Gradle 8.9** wrapper,
-**Kotlin 2.0.21**, **AGP 8.7.3**, **Android SDK android-35** + build-tools 35.0.0, `GRADLE_USER_HOME=.gradle-user`,
+**Kotlin 2.0.21**, **AGP 8.7.3**, **Android SDK android-35** + build-tools 35.0.0, стандартный Gradle home `C:\Users\lyrv\.gradle` (ранее использовался `.gradle-user`),
 Android emulator `startline_avd` (system-image android-35 google_apis x86_64), встроенный браузер OpenCode.
 Команды запускаются из корня `E:\Ai\OpenCode\MoneyStat` с `JAVA_HOME=.tools\jdk`.
 
@@ -68,7 +68,7 @@ adb shell am start -n moneystat.android/.MainActivity
 
 ## Проверка v1.8.4
 
-Условия: Windows 11, JDK 17 (`.tools/jdk`), Gradle 8.9, `GRADLE_USER_HOME=.gradle-user`, встроенный браузер OpenCode.
+Условия: Windows 11, JDK 17 (`.tools/jdk`), Gradle 8.9, стандартный Gradle home `C:\Users\lyrv\.gradle`, встроенный браузер OpenCode.
 
 - **Ядро (JVM + JS/Node):** `.\gradlew.bat :core:jvmTest :core:jsNodeTest` — **BUILD SUCCESSFUL**; добавлены тесты: строгий разбор дат/месяцев (хвостовые символы отклоняются), `parseRubToCents` (дробь > 2 знаков и переполнение отклоняются), глубокая вложенность JSON (5000 скобок → пусто, без падения), нефинитная ставка (`Infinity`/`NaN`), дубликаты/пустые `id` + `normalizeIds`, `principalCentsInMonth` с фактами, совпадение оптимизированного `monthlyBalances` с `balanceAtEndCents`/`monthFlow` по каждому месяцу.
 - **Android unit-тесты:** `.\gradlew.bat :androidApp:testDebugUnitTest` — **BUILD SUCCESSFUL** (`GitHubUpdateTest`: normalize/compare/parseChecksum/sha256; `EntryStoreTest`: round-trip, `.bak` при повторном сохранении, восстановление из `.bak` при битом основном файле).

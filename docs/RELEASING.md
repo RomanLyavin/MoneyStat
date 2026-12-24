@@ -11,7 +11,7 @@
 ## Готовый APK (для телефона)
 
 ```powershell
-$root='E:\Ai\OpenCode\MoneyStat'; $env:JAVA_HOME="$root\.tools\jdk"; $env:GRADLE_USER_HOME="$root\.gradle-user"; Set-Location $root
+$root='E:\Ai\OpenCode\MoneyStat'; $env:JAVA_HOME="$root\.tools\jdk"; Set-Location $root
 .\gradlew.bat :androidApp:assembleRelease
 # androidApp\build\outputs\apk\release\androidApp-release.apk
 ```

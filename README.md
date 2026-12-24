@@ -71,14 +71,13 @@ MoneyStat/
 
 - JDK 17 используется только для сборки. В этом проекте он скачан в `.tools/jdk` (не в систему).
 - Android SDK: путь в `local.properties` → `sdk.dir=...` (или `ANDROID_HOME`). **Никаких секретов** в `local.properties`.
-- Изолированный кеш Gradle: `GRADLE_USER_HOME=.gradle-user`.
+- Gradle использует общий кеш пользователя по умолчанию: `C:\Users\lyrv\.gradle` (переменная `GRADLE_USER_HOME` не переопределяется).
 
 ### PowerShell (Windows)
 
 ```powershell
 $root = 'E:\Ai\OpenCode\MoneyStat'
 $env:JAVA_HOME   = "$root\.tools\jdk"                 # JDK 17 (или свой JDK 17)
-$env:GRADLE_USER_HOME = "$root\.gradle-user"
 $env:ANDROID_HOME = 'E:\Ai\OpenCode_APK\.tools\android-sdk'   # свой Android SDK
 Set-Location $root
 ```
@@ -109,7 +108,7 @@ adb shell am start -n moneystat.android/.MainActivity
 При первой сборке скачиваются: дистрибутив Gradle 8.9, артефакты Kotlin/AGP/Compose, Node (KGP), npm-пакеты (Kotlin/JS).
 В **этом** проекте дополнительно скачан **JDK 17 → `.tools/jdk`**. Ничего не ставится в систему, ничего не публикуется,
 **секреты не создаются/не коммитятся**. Готовый **Android SDK** используется только для чтения (`sdk.dir`).
-Путь к `.tools/` и кешам локальный.
+Путь к `.tools/` локальный; Gradle-кеш — общий пользовательский `C:\Users\lyrv\.gradle`.
 
 ## Проверка
 
