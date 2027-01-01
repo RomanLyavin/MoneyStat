@@ -72,7 +72,9 @@ fun MoneyStatScreen(
     val ctx = LocalContext.current
 
     var importPreview by remember { mutableStateOf<MoneyStatViewModel.ImportPreview?>(null) }
-    var months by remember { mutableStateOf(3) }
+    var rangeMonths by remember { mutableStateOf(3) }
+    var rangeMode by remember { mutableStateOf("future") } // past | today | future
+    var rangeShift by remember { mutableStateOf(0) }
     var addExpanded by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Entry?>(null) }
 
@@ -115,7 +117,18 @@ fun MoneyStatScreen(
 
     val totals = remember(rows, reference) { vm.currentTotals }
     val forecast = remember(rows, reference) { vm.forecastNextMonth }
-    val schedule = remember(rows, reference, months) { vm.monthBalances(months) }
+    val (scheduleFrom, scheduleTo) = when (rangeMode) {
+        "past" -> {
+            val end = reference.plusMonths(-1 + rangeShift * rangeMonths)
+            end.plusMonths(-(rangeMonths - 1)) to end
+        }
+        "today" -> reference.plusMonths(rangeShift) to reference.plusMonths(rangeShift)
+        else -> {
+            val start = reference.plusMonths(rangeShift * rangeMonths)
+            start to start.plusMonths(rangeMonths - 1)
+        }
+    }
+    val schedule = remember(rows, reference, rangeMonths, rangeMode, rangeShift) { vm.monthBalances(scheduleFrom, scheduleTo) }
 
     if (importPreview != null) {
         val preview = importPreview!!
@@ -172,7 +185,16 @@ fun MoneyStatScreen(
         }
 
         // (2) Движение по месяцам
-        MonthScheduleCard(schedule, months, forecast, reference.plusMonths(1)) { months = it }
+        MonthScheduleCard(
+            sched = schedule,
+            rangeMonths = rangeMonths,
+            rangeMode = rangeMode,
+            forecast = forecast,
+            nextMonth = reference.plusMonths(1),
+            onSelect = { mode, m -> rangeMode = mode; rangeMonths = m; rangeShift = 0 },
+            onShiftLeft = { rangeShift -= 1 },
+            onShiftRight = { rangeShift += 1 }
+        )
 
         Spacer(Modifier.height(12.dp))
 
@@ -289,16 +311,30 @@ fun MoneyStatScreen(
 }
 
 @Composable
-fun MonthScheduleCard(sched: List<MonthBalance>, months: Int, forecast: Long, nextMonth: YearMonth, onMonths: (Int) -> Unit) {
+fun MonthScheduleCard(
+    sched: List<MonthBalance>,
+    rangeMonths: Int,
+    rangeMode: String,
+    forecast: Long,
+    nextMonth: YearMonth,
+    onSelect: (String, Int) -> Unit,
+    onShiftLeft: () -> Unit,
+    onShiftRight: () -> Unit
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Движение по месяцам", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(3, 6, 12).forEach { n ->
-                        FilterChip(selected = months == n, onClick = { onMonths(n) }, label = { Text("$n", maxLines = 1) })
-                    }
+            Text("Движение по месяцам", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onShiftLeft, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) { Text("<", maxLines = 1) }
+                listOf(12, 6, 3).forEach { n ->
+                    FilterChip(selected = rangeMode == "past" && rangeMonths == n, onClick = { onSelect("past", n) }, label = { Text("$n", maxLines = 1) })
                 }
+                FilterChip(selected = rangeMode == "today", onClick = { onSelect("today", 1) }, label = { Text("Сегодня", maxLines = 1) })
+                listOf(3, 6, 12).forEach { n ->
+                    FilterChip(selected = rangeMode == "future" && rangeMonths == n, onClick = { onSelect("future", n) }, label = { Text("$n", maxLines = 1) })
+                }
+                TextButton(onClick = onShiftRight, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) { Text(">", maxLines = 1) }
             }
             Spacer(Modifier.height(4.dp))
             sched.forEach { m ->

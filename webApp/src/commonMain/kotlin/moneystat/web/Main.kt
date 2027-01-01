@@ -19,7 +19,9 @@ private const val HIDE_COMPLETED_KEY = "moneystat.hideCompleted"
 private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
 private var saveErrorShown = false
 private var rows: MutableList<Entry> = mutableListOf()
-private var months = 3
+private var rangeMonths = 3
+private var rangeMode = "future" // past | today | future
+private var rangeShift = 0
 private var addExpanded = false
 private var editingId: String? = null
 private var dark = false
@@ -83,10 +85,32 @@ private fun applyDark() { document.documentElement?.setAttribute("data-theme", i
 private fun render() {
     val app = document.getElementById("app") as? HTMLElement ?: return
     val ref = currentMonth()
-    val t = totals(rows, ref)
-    val forecast = forecastNextMonthCents(rows, ref)
+    val activeRows = rows.filter { !isCompletedRow(it, ref) }
+    val t = totals(activeRows, ref)
+    val forecast = forecastNextMonthCents(activeRows, ref)
     val next = ref.plusMonths(1)
-    val sched = monthlyBalances(rows, ref, ref.plusMonths(months - 1), ref)
+    val (scheduleFrom, scheduleTo) = when (rangeMode) {
+        "past" -> {
+            val end = ref.plusMonths(-1 + rangeShift * rangeMonths)
+            end.plusMonths(-(rangeMonths - 1)) to end
+        }
+        "today" -> ref.plusMonths(rangeShift) to ref.plusMonths(rangeShift)
+        else -> {
+            val start = ref.plusMonths(rangeShift * rangeMonths)
+            start to start.plusMonths(rangeMonths - 1)
+        }
+    }
+    // Фильтр по месяцу просмотра: закрытый в дек. вклад виден в дек., но не в янв.
+    val sched = ArrayList<MonthBalance>()
+    var cur = scheduleFrom
+    var guard = 0
+    while (cur <= scheduleTo && guard < 1000) {
+        val monthRows = rows.filter { !isCompletedRow(it, cur) }
+        val flow = monthFlow(monthRows, cur, ref)
+        val end = balanceAtEndCents(monthRows, cur, ref)
+        sched.add(MonthBalance(flow, end))
+        cur = cur.plusMonths(1); guard++
+    }
     val editing = editingId?.let { id -> rows.firstOrNull { it.id == id } }
 
     val html = StringBuilder()
@@ -106,8 +130,12 @@ private fun render() {
 
     // (2) Движение по месяцам
     html.append("<div class='card'>")
-    html.append("<div class='row-between'><h2 style='margin:0'>Движение по месяцам</h2><div class='toolbar' style='margin:0'>")
-    for (n in listOf(3, 6, 12)) html.append("<button type='button' class='secondary chip ${if (months == n) "chip-on" else ""}' data-months='$n'>$n</button>")
+    html.append("<div class='row-between' style='flex-wrap:wrap;gap:6px'><h2 style='margin:0'>Движение по месяцам</h2><div class='toolbar' style='margin:0;gap:4px;flex-wrap:wrap'>")
+    html.append("<button type='button' class='secondary chip' data-shift='-1'>&lt;</button>")
+    for (n in listOf(12, 6, 3)) html.append("<button type='button' class='secondary chip ${if (rangeMode == "past" && rangeMonths == n) "chip-on" else ""}' data-range='past:$n'>$n</button>")
+    html.append("<button type='button' class='secondary chip ${if (rangeMode == "today") "chip-on" else ""}' data-range='today:1'>Сегодня</button>")
+    for (n in listOf(3, 6, 12)) html.append("<button type='button' class='secondary chip ${if (rangeMode == "future" && rangeMonths == n) "chip-on" else ""}' data-range='future:$n'>$n</button>")
+    html.append("<button type='button' class='secondary chip' data-shift='1'>&gt;</button>")
     html.append("</div></div><div class='table-wrap'>")
     html.append("<table><thead><tr><th>Месяц</th><th class='num'>Доходы</th><th class='num'>Расходы</th><th class='num'>Итого</th><th class='num'>Остаток</th></tr></thead><tbody>")
     for (m in sched) {
@@ -346,9 +374,18 @@ private fun bindEvents(app: HTMLElement) {
     app.addEventListener("click", { ev: Event ->
         val target = ev.target as? HTMLElement ?: return@addEventListener
 
-        target.closestAttr("data-months")?.let { el ->
-            val n = el.getAttribute("data-months")?.toIntOrNull() ?: return@let
-            months = n; render(); return@addEventListener
+        target.closestAttr("data-shift")?.let { el ->
+            val n = el.getAttribute("data-shift")?.toIntOrNull() ?: return@let
+            rangeShift += n
+            render(); return@addEventListener
+        }
+        target.closestAttr("data-range")?.let { el ->
+            val v = el.getAttribute("data-range") ?: return@let
+            val parts = v.split(":")
+            rangeMode = parts.getOrNull(0) ?: "future"
+            rangeMonths = parts.getOrNull(1)?.toIntOrNull() ?: 3
+            rangeShift = 0
+            render(); return@addEventListener
         }
         target.closestAttr("data-folder-toggle")?.let { el ->
             val name = el.getAttribute("data-folder-toggle") ?: return@let

@@ -124,14 +124,31 @@ class MoneyStatViewModel : ViewModel() {
 
     fun consumeMessage() { _message.value = null }
 
+    private fun activeRows(): List<Entry> = _rows.value.filter { !isCompletedRow(it, _reference.value) }
+
     val currentTotals: Totals
-        get() = totals(_rows.value, _reference.value)
+        get() = totals(activeRows(), _reference.value)
 
     val forecastNextMonth: Long
-        get() = forecastNextMonthCents(_rows.value, _reference.value)
+        get() = forecastNextMonthCents(activeRows(), _reference.value)
 
     fun monthBalances(months: Int): List<MonthBalance> =
-        monthlyBalances(_rows.value, _reference.value, _reference.value.plusMonths(months - 1), _reference.value)
+        monthBalances(_reference.value, _reference.value.plusMonths(months - 1))
+
+    fun monthBalances(from: YearMonth, to: YearMonth): List<MonthBalance> {
+        // Фильтр по месяцу просмотра: закрытый в дек. вклад виден в дек., но не в янв.
+        val out = ArrayList<MonthBalance>()
+        var cur = from
+        var guard = 0
+        while (cur <= to && guard < 1000) {
+            val monthRows = _rows.value.filter { !isCompletedRow(it, cur) }
+            val flow = monthFlow(monthRows, cur, _reference.value)
+            val end = balanceAtEndCents(monthRows, cur, _reference.value)
+            out.add(MonthBalance(flow, end))
+            cur = cur.plusMonths(1); guard++
+        }
+        return out
+    }
 
     fun interestFor(row: Entry): Long = monthlyInterestCents(row, _reference.value, _reference.value)
 
