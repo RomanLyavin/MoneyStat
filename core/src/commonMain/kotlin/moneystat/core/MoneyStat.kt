@@ -77,7 +77,7 @@ fun groupEntriesByFolder(rows: List<Entry>, reference: YearMonth): List<EntryGro
 
     fun build(node: FolderNode): EntryGroup {
         val children = node.children.keys.sorted().map { k -> build(node.children.getValue(k)) }
-        val own = if (node.rows.isEmpty()) 0L else monthFlow(node.rows, reference, reference).netCents
+        val own = if (node.rows.isEmpty()) 0L else displayMonthNetCents(node.rows, reference)
         val net = own + children.sumOf { it.netCents }
         return EntryGroup(node.name, node.path, node.rows, children, net)
     }
@@ -93,6 +93,23 @@ fun entryNetCentsInMonth(r: Entry, reference: YearMonth): Long = monthFlow(listO
 
 /** Знак суммы строки для отображения: расход отрицательный, доход положительный. */
 fun signedAmountCents(r: Entry): Long = if (r.kind == Kind.EXPENSE) -r.amountCents else r.amountCents
+
+/** Строка завершена (старый период): задан endDate и он раньше начала reference-месяца. */
+fun isCompletedRow(r: Entry, reference: YearMonth): Boolean {
+    val end = r.endDate ?: return false
+    return end.yearMonth < reference
+}
+
+/** Сумма «в этом месяце» для отображения в Детально: проценты — по помесячному расчёту (%/мес), обычные строки — вклад месяца. */
+fun displayMonthNetCents(rows: List<Entry>, reference: YearMonth): Long {
+    var inc = 0L
+    var exp = 0L
+    for (r in rows) {
+        val c = if (r.hasPercent) monthlyInterestCents(r, reference, reference) else contributionCentsInMonth(r, reference, reference)
+        if (r.kind == Kind.INCOME) inc += c else exp += c
+    }
+    return inc - exp
+}
 
 /**
  * Переместить строку [id] на [delta] (−1 = вверх, +1 = вниз) в порядке отображения.

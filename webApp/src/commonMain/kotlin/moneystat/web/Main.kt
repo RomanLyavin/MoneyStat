@@ -15,6 +15,7 @@ import kotlin.js.Date
 private const val STORAGE_KEY = "moneystat.entries"
 private const val BACKUP_KEY = "moneystat.entries.bak"
 private const val DARK_KEY = "moneystat.dark"
+private const val HIDE_COMPLETED_KEY = "moneystat.hideCompleted"
 private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
 private var saveErrorShown = false
 private var rows: MutableList<Entry> = mutableListOf()
@@ -22,6 +23,7 @@ private var months = 3
 private var addExpanded = false
 private var editingId: String? = null
 private var dark = false
+private var hideCompleted = true
 private var expandedFolders = mutableSetOf<String>()
 
 private fun currentMonth(): YearMonth { val d = Date(); return YearMonth(d.getFullYear(), d.getMonth() + 1) }
@@ -29,6 +31,7 @@ private fun currentMonth(): YearMonth { val d = Date(); return YearMonth(d.getFu
 fun main() {
     rows = load().toMutableList()
     dark = try { localStorage.getItem(DARK_KEY) == "1" } catch (e: Throwable) { false }
+    hideCompleted = try { localStorage.getItem(HIDE_COMPLETED_KEY) != "0" } catch (e: Throwable) { true }
     applyDark()
     val app = document.getElementById("app") as? HTMLElement
     if (app != null) bindEvents(app)
@@ -89,7 +92,7 @@ private fun render() {
     val html = StringBuilder()
 
     html.append("<div class='card row-between'>")
-    html.append("<div><h1 style='margin:0;font-size:20px'>MoneyStat</h1><div class='muted'>Учёт финансов · рубли</div></div>")
+    html.append("<div><h1 style='margin:0;font-size:20px'>MoneyStat <span class='muted' style='font-size:13px;font-weight:normal'>v$WEB_VERSION</span></h1><div class='muted'>Учёт финансов · рубли</div></div>")
     html.append("<label class='inline'><input type='checkbox' id='darkToggle' ${if (dark) "checked" else ""}> тёмная тема</label>")
     html.append("</div>")
 
@@ -125,8 +128,13 @@ private fun render() {
 
     // (4) Детально + экспорт/импорт
     html.append("<div class='card'><h2>Детально</h2>")
+    html.append("<label class='inline'><input type='checkbox' id='hideCompletedToggle' ${if (hideCompleted) "checked" else ""}> Скрыть завершённые</label>")
+    val visibleRows = if (hideCompleted) rows.filter { !isCompletedRow(it, ref) } else rows
+    val hiddenCount = rows.size - visibleRows.size
     if (rows.isEmpty()) {
         html.append("<p class='muted'>Пока пусто. Добавьте доход или расход выше.</p>")
+    } else if (visibleRows.isEmpty()) {
+        html.append("<p class='muted'>Все строки скрыты фильтром ($hiddenCount). Снимите «Скрыть завершённые», чтобы увидеть.</p>")
     } else {
         fun renderGroup(g: EntryGroup, level: Int) {
             val pad = 12 * level
@@ -136,7 +144,7 @@ private fun render() {
             if (expandedFolders.contains(key)) {
                 for (child in g.children) renderGroup(child, level + 1)
                 if (g.rows.isNotEmpty()) {
-                    html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>%/мес</th><th></th></tr></thead><tbody>")
+                    html.append("<div class='table-wrap'><table><thead><tr><th>Тип</th><th>Название</th><th class='num'>Сумма</th><th>Период.</th><th>Дата</th><th>Вид</th><th class='num'>%</th><th>Окончание</th><th class='num'>В этом мес.</th><th></th></tr></thead><tbody>")
                     for (r in g.rows) {
                         val interest = monthlyInterestCents(r, ref, ref)
                         val typeLabel = if (r.kind == Kind.INCOME) "<span class='income'>Доход</span>" else "<span class='expense'>Расход</span>"
@@ -159,7 +167,7 @@ private fun render() {
             }
             html.append("</div>")
         }
-        for (g in groupEntriesByFolder(rows, ref)) renderGroup(g, 0)
+        for (g in groupEntriesByFolder(visibleRows, ref)) renderGroup(g, 0)
     }
     html.append("<div class='toolbar' style='margin-top:12px;margin-bottom:0'>")
     html.append("<button type='button' class='secondary' id='exportJson'>Экспорт JSON</button><button type='button' class='secondary' id='exportCsv'>Экспорт CSV</button>")
@@ -317,6 +325,11 @@ private fun bindEvents(app: HTMLElement) {
                 try { localStorage.setItem(DARK_KEY, if (dark) "1" else "0") } catch (e: Throwable) {}
                 applyDark()
                 // Пересчёт и перерисовка не нужны: чекбокс уже отражает состояние.
+            }
+            "hideCompletedToggle" -> {
+                hideCompleted = (target as? HTMLInputElement)?.checked ?: false
+                try { localStorage.setItem(HIDE_COMPLETED_KEY, if (hideCompleted) "1" else "0") } catch (e: Throwable) {}
+                render()
             }
             "fileInput" -> if (target is HTMLInputElement) handleImportFile(app, target)
         }

@@ -39,11 +39,18 @@ class MainActivity : ComponentActivity() {
             val ctx = LocalContext.current
             val prefs = remember { ctx.getSharedPreferences("moneystat", Context.MODE_PRIVATE) }
             var dark by remember { mutableStateOf(prefs.getBoolean("dark", false)) }
+            var hideCompleted by remember { mutableStateOf(prefs.getBoolean("hideCompleted", true)) }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 Surface {
                     val vm: MoneyStatViewModel = viewModel()
                     LaunchedEffect(Unit) { vm.init(ctx.filesDir) }
-                    MoneyStatScreen(vm = vm, dark = dark, onToggleDark = { dark = it; prefs.edit().putBoolean("dark", it).apply() })
+                    MoneyStatScreen(
+                        vm = vm,
+                        dark = dark,
+                        onToggleDark = { dark = it; prefs.edit().putBoolean("dark", it).apply() },
+                        hideCompleted = hideCompleted,
+                        onToggleHideCompleted = { hideCompleted = it; prefs.edit().putBoolean("hideCompleted", it).apply() }
+                    )
                 }
             }
         }
@@ -51,7 +58,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolean) -> Unit) {
+fun MoneyStatScreen(
+    vm: MoneyStatViewModel,
+    dark: Boolean,
+    onToggleDark: (Boolean) -> Unit,
+    hideCompleted: Boolean,
+    onToggleHideCompleted: (Boolean) -> Unit
+) {
     val rows by vm.rows.collectAsState()
     val reference by vm.reference.collectAsState()
     val loaded by vm.loaded.collectAsState()
@@ -192,9 +205,20 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Детально", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = hideCompleted, onCheckedChange = onToggleHideCompleted)
+                    Text("Скрыть завершённые", style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(Modifier.height(8.dp))
+                val visibleRows = if (hideCompleted) rows.filter { !isCompletedRow(it, reference) } else rows
+                val hiddenCount = rows.size - visibleRows.size
                 if (rows.isEmpty()) {
                     Text("Пока пусто. Добавьте доход или расход.", style = MaterialTheme.typography.bodySmall)
+                } else if (visibleRows.isEmpty()) {
+                    Text(
+                        "Все строки скрыты фильтром ($hiddenCount). Снимите «Скрыть завершённые», чтобы увидеть.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 } else {
                     var expandedFolders by remember { mutableStateOf(setOf<String>()) }
                     @Composable
@@ -226,7 +250,7 @@ fun MoneyStatScreen(vm: MoneyStatViewModel, dark: Boolean, onToggleDark: (Boolea
                             }
                         }
                     }
-                    for (g in groupEntriesByFolder(rows, reference)) {
+                    for (g in groupEntriesByFolder(visibleRows, reference)) {
                         FolderBlock(g, 0)
                     }
                 }
@@ -325,7 +349,7 @@ fun EntryCard(r: Entry, interest: Long, onEdit: () -> Unit, onUp: () -> Unit, on
                 Spacer(Modifier.height(4.dp))
                 Text(
                     (if (r.kind == Kind.INCOME) "вклад" else "проценты") + " · ${r.annualRatePercent}% · " +
-                        (r.endDate?.let { "до $it" } ?: "бессрочно") + " · ${formatRub(interest)}/мес",
+                        (r.endDate?.let { "до $it" } ?: "бессрочно") + " · в этом месяце ${formatRub(interest)}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

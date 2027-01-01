@@ -2,6 +2,7 @@ package moneystat.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -607,5 +608,43 @@ class MoneyStatTest {
             assertEquals(balanceAtEndCents(rows, m, YearMonth(2026, 12)), item.endBalanceCents, "month $m")
             assertEquals(monthFlow(rows, m, YearMonth(2026, 12)), item.flow, "flow $m")
         }
+    }
+
+    @Test
+    fun isCompletedRow_main_boundary_error() {
+        val ref = YearMonth(2027, 1)
+        // основной: окончание в прошлом месяце -> завершена
+        val closedDec = income(id = "a", name = "Вклад").copy(endDate = SimpleDate(2026, 12, 31))
+        assertTrue(isCompletedRow(closedDec, ref))
+        // граничные: окончание в текущем месяце / будущем / ровно начало текущего месяца -> не завершена
+        val endsThisMonth = income(id = "b", name = "Вклад").copy(endDate = SimpleDate(2027, 1, 1))
+        val endsNextMonth = income(id = "c", name = "Вклад").copy(endDate = SimpleDate(2027, 2, 1))
+        assertFalse(isCompletedRow(endsThisMonth, ref))
+        assertFalse(isCompletedRow(endsNextMonth, ref))
+        // ошибочный/пустой: нет даты окончания -> не завершена
+        val noEnd = income(id = "d", name = "Вклад").copy(endDate = null)
+        assertFalse(isCompletedRow(noEnd, ref))
+    }
+
+    @Test
+    fun displayMonthNetCents_atEndDeposit_showsMonthlyInterest_notZero() {
+        val ref = YearMonth(2026, 2)
+        val deposit = percent(
+            id = "d", kind = Kind.INCOME, name = "Вклад", amountCents = 100_000_00, rate = 12.0,
+            accrual = AccrualMode.AT_END, startDate = SimpleDate(2026, 1, 1), endDate = SimpleDate(2026, 3, 31),
+            periodicity = Periodicity.ONE_TIME
+        )
+        // основной: AT_END в не-конечном месяце — в месяц-итоге (interestCentsInMonth) 0, но в отображении есть %/мес
+        assertEquals(0L, interestCentsInMonth(deposit, ref, ref))
+        val monthly = monthlyInterestCents(deposit, ref, ref)
+        assertTrue(monthly > 0L)
+        assertEquals(monthly, displayMonthNetCents(listOf(deposit), ref))
+        // граничный: месяц выплаты — display показывает помесячный расчёт (не lump sum)
+        val endMonth = YearMonth(2026, 3)
+        assertEquals(monthlyInterestCents(deposit, endMonth, endMonth), displayMonthNetCents(listOf(deposit), endMonth))
+        assertTrue(interestCentsInMonth(deposit, endMonth, endMonth) > monthlyInterestCents(deposit, endMonth, endMonth))
+        // ошибочный/пустой: не процентная строка — как обычный вклад месяца
+        val plain = income(id = "p", name = "Зарплата", amountCents = 50_00, startDate = SimpleDate(2026, 1, 1))
+        assertEquals(50_00, displayMonthNetCents(listOf(plain), ref))
     }
 }
